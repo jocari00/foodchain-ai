@@ -2,37 +2,53 @@
 
 Hackathon project for the AI subject. Designed to be portable to AWS for the cloud subject later.
 
-## Reality check: budget
+## Goal
 
-6 people × 2 h/week × 7 weeks = **~84 person-hours total** (12 team-hours/week).
-That is small. The plan below cuts the original 10-model vision to **one end-to-end loop that works live**. Everything else is "vision" on the slides.
+Ship **all 10 AI components**, each with a **metric + baseline**, on top of a **core loop that always works**.
 
-## Scope
+Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/week). That is tight for 10 models, so the rules below are not optional.
 
-**Core loop (must work in the demo):**
-> "Cocoa price +40%" → which supermarket products are exposed, by how much, the estimated shelf-price impact, and less-exposed substitutes — explained by an AI agent.
+## Rules
 
-**Commodities in scope:** cocoa first, then 2–4 more if time allows (coffee, sugar, wheat, sunflower oil). Decided at the end of Week 1.
+1. **v0 before v1.** Every model first ships a minimal version (≤4 person-hours) with a baseline + metric. Only then improve it.
+2. **Tier 1 must work end to end by Week 4.** Tiers 2–3 never block it.
+3. **Claude Code writes the boilerplate.** Humans spend their time on decisions, data and evaluation.
+4. **Cut depth, not breadth.** A model that runs late stays at v0; it is not dropped.
+5. **Code freeze end of Week 6.**
+
+## Product
+
+- **FoodChain Radar:** "cocoa +40%" → exposed products → estimated shelf-price impact → early warning from climate signals in producing regions.
+- **Reformulation Copilot:** suggests reformulations that keep ingredient function and flavor, improve Nutri-Score, and cut cost and commodity risk.
+- **LLM agent:** calls all models as tools and explains the results.
+
+**Commodities in scope:** cocoa first, then 2–4 more if coverage allows (coffee, sugar, wheat, sunflower oil). Decided at the end of Week 1.
 **Market:** products sold in Spain (Open Food Facts, filtered by country).
 
-| # | Feature | Status | Notes |
-|---|---|---|---|
-| 1 | Ingredient → commodity linker | **Must** | LLM labels 3–5k ingredients → fine-tune small multilingual model. Eval: F1 on 300 hand-labeled ingredients. |
-| 2 | Ingredient percentages | **Must (simplified)** | Use OFF's own percentage estimates as baseline. Training our own model = stretch. |
-| 5 | Price pass-through model | **Must** | Commodity prices (World Bank) → category retail price indices (Eurostat HICP, e.g. chocolate). Lagged regression vs LightGBM. Backtest on 2024 cocoa spike. |
-| — | Substitute finder (Copilot-lite) | **Must** | Same category, similar nutrition, lower commodity exposure. Product embeddings + ranking. |
-| 10 | LLM agent with tools | **Must** | Calls our models as tools: search, exposure, scenario, substitutes. |
-| 6 | Ingredient function classifier | Stretch | Enables "why is this a valid substitute" |
-| 7 | Ingredient BERT | Stretch | Only if Models pair is ahead |
-| 3, 4, 8, 9 | GNN, shock detection, flavor embeddings, reformulation optimizer | Slides only | Future work |
+## Components
+
+Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth.
+
+| # | Component | Tier | v0 + metric | Owner |
+|---|---|---|---|---|
+| 1 | Ingredient → commodity linker | T1 | LLM labels 3–5k ingredients → fine-tuned multilingual sentence-transformer. F1 vs keyword baseline | Models |
+| 2 | Ingredient % estimator | T1 | Regressor trained on products with declared %. MAE vs OFF estimate | Models |
+| 5 | Price pass-through | T1 | Lagged regression World Bank prices → Eurostat HICP. MAE vs naive; 2024 cocoa backtest | Models |
+| 10 | LLM agent | T1 | Tools: search / exposure / scenario. Task success on 20 scripted questions | Coders |
+| 6 | Ingredient function classifier | T2 | Multi-label (sweetener, emulsifier, fat, thickener…). Macro F1 | Data |
+| 8 | Flavor embeddings | T2 | Flavor-compound vectors (FlavorDB / FooDB). Known substitutes rank close | Data |
+| 9 | Reformulation optimizer | T2 | Genetic algorithm over ingredient %: max Nutri-Score + flavor similarity, min cost + exposure, keep functions. % of outputs passing constraints vs random search | Coders |
+| 7 | Ingredient BERT | T3 | Small MLM trained from scratch on OFF ingredient lists. Masked-token accuracy vs frequency baseline; later a plausibility score for #9 | Models |
+| 3 | Knowledge graph + GNN | T3 | Link prediction for missing ingredient → commodity links. AUC vs embedding-similarity baseline | Models |
+| 4 | Supply-shock detector | T3 | Climate anomalies in producing regions → bad-harvest probability (FAOSTAT). AUC vs climatology baseline; cocoa (Côte d'Ivoire, Ghana) first | Data |
 
 ## Team
 
 | Pair | People | Owns |
 |---|---|---|
-| **Coders** | Juli, Jordi | Repo, FastAPI backend, Next.js front end, LLM agent, deployment |
-| **Data** | Bosco, Martí | Ingestion of OFF / prices / indices, joins, data quality, exposure table |
-| **Models** | Roger, Pol | Linker, pass-through model, substitute ranking, evaluation (MLflow) |
+| **Coders** | Juli, Jordi | Repo, API, front end, #10 agent, #9 optimizer |
+| **Data** | Bosco, Martí | Ingestion, exposure table, #6 function classifier, #8 flavor embeddings, #4 shock detector |
+| **Models** | Roger, Pol | #1 linker, #2 % estimator, #5 pass-through, #7 Ingredient BERT, #3 GNN, evaluation |
 
 ## Tech stack (free)
 
@@ -41,6 +57,8 @@ That is small. The plan below cuts the original 10-model vision to **one end-to-
 | Data | Python, DuckDB, Parquet |
 | Training | Kaggle / Colab free GPUs, Hugging Face `transformers` + `sentence-transformers` |
 | Classic ML | LightGBM, scikit-learn |
+| Graph | PyTorch Geometric |
+| Optimization | DEAP or a custom GA, Optuna |
 | Experiments | MLflow (local) |
 | Backend | FastAPI (Docker) |
 | Front end | Next.js on Vercel (free tier) |
@@ -56,7 +74,10 @@ That is small. The plan below cuts the original 10-model vision to **one end-to-
 | Open Food Facts (Parquet/CSV dump) | Products, ingredients, percentage estimates, nutrition, categories |
 | World Bank Commodity Prices ("Pink Sheet"), monthly | Cocoa, coffee, sugar, wheat, oils |
 | Eurostat HICP (ECOICOP sub-indices), monthly | Retail price indices per food category (Spain / EU) |
-| FAOSTAT (stretch) | Producing countries per commodity |
+| FAOSTAT | Producing countries and yields per commodity (#4) |
+| Climate data (Copernicus ERA5 / NOAA anomalies) | Temperature / precipitation anomalies in producing regions (#4) |
+| FlavorDB / FooDB | Flavor compounds per ingredient (#8) |
+| Nutri-Score public specification | Scoring function for the optimizer (#9) |
 
 ## Sprint plan (7 weeks)
 
@@ -69,42 +90,47 @@ Each person takes **one GitHub Issue per week, sized to ~2 h** with Claude Code.
 - 🚦 **Gate:** choose commodities in scope based on coverage.
 
 ### Week 2 — Building blocks
-- **Coders:** product search + product detail page (ingredients, category).
-- **Data:** ingest World Bank prices + Eurostat indices → Parquet.
-- **Models:** linker v0 (LLM-labeled training set + fine-tuned embedding model). Baseline: keyword matching. Report F1.
+- #1 linker v0 (baseline: keyword matching; report F1).
+- Ingest World Bank prices + Eurostat HICP → Parquet.
+- Start labels for #6 function classifier.
+- Agent skeleton (#10).
 
 ### Week 3 — Exposure
-- **Coders:** product page shows commodity exposure (% of product per commodity).
-- **Data:** join product → ingredient → commodity → exposure table.
-- **Models:** pass-through model v0 (lagged regression); baseline vs LightGBM.
+- Exposure table (product → ingredient → commodity).
+- FAOSTAT + climate data ingestion.
+- #2 % estimator v0, #5 pass-through v0.
 
-### Week 4 — 🎯 End-to-end MVP
-- **Coders:** scenario UI ("cocoa +X%") → list of affected products with estimated price impact.
-- **Data:** data quality fixes, edge cases (missing percentages, duplicates).
-- **Models:** 2024 cocoa backtest + the chart for the demo.
-- 🚦 **Milestone:** full loop works on cocoa. Internal demo.
+### Week 4 — 🎯 Core loop live
+- Core loop live on cocoa (Tier 1 end to end).
+- #6 v0, flavor data ingestion, 2024 cocoa backtest + demo chart.
+- Start #7 Ingredient BERT training on Kaggle.
+- 🚦 **Milestone:** Tier 1 works end to end. Internal demo.
 
-### Week 5 — Substitutes + agent
-- **Coders:** LLM agent with tools (search, exposure, scenario, substitutes) + chat UI.
-- **Data:** product features for substitution (category, nutrition, exposure).
-- **Models:** substitute finder (embeddings + ranking); evaluate on a small hand-checked set.
+### Week 5 — Copilot
+- #9 optimizer v0 + Copilot UI.
+- #8 flavor embeddings v0, #4 shock detector v0.
+- #7 evaluation; build the graph for #3.
 
-### Week 6 — Polish + stretch
-- **Coders:** UI polish, demo flow, deployment hardening.
-- **Data:** add remaining commodities if coverage allows.
-- **Models:** final evaluation table (every model: metric + baseline); stretch goal if ahead (function classifier).
+### Week 6 — Integration + freeze
+- All models exposed as agent tools.
+- #9 uses #7 (plausibility) + #8 (flavor similarity).
+- #3 GNN v0.
+- Final `docs/RESULTS.md` (every model: metric + baseline).
 - 🚦 **Code freeze end of Week 6.**
 
 ### Week 7 — Demo
-- Everyone: demo script, slides (problem → live demo → models & metrics → business case → vision incl. Copilot + AWS), rehearsal ×2. **No new features.**
+- Everyone: demo script, slides (problem → live demo → models & metrics → business case → vision incl. AWS), rehearsal ×2. **No new features.**
 
 ## Risks
 
 | Risk | Mitigation |
 |---|---|
-| 2 h/week is too little | Strict scope; Claude Code for boilerplate; cut commodities before cutting the core loop |
-| Few products have ingredient percentages | Use OFF estimates; validate on products that declare cocoa % |
+| 84 hours for 10 models | v0-first rule; cut depth, not breadth; Claude Code for boilerplate |
+| Few products have ingredient percentages | Use OFF estimates as baseline; #2 trained on products with declared % |
 | Price data too coarse (category, not product level) | Present it honestly: category pass-through × product exposure |
+| Climate / yield join is hard | Cocoa only first (Côte d'Ivoire, Ghana) |
+| Flavor data sparse | Fall back to LLM-generated flavor descriptors |
+| Integration chaos | Every model is an API endpoint from its v0 |
 | LLM API cost | Free tier in dev, cache agent responses, cap calls |
 
 ## AWS extension (cloud subject, later)
