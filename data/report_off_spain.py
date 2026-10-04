@@ -13,11 +13,12 @@ from pathlib import Path
 import duckdb
 from dotenv import load_dotenv
 
+from report_utils import write_section
+
 load_dotenv()
 DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
 
 CLEAN = DATA_DIR / "clean" / "off_spain.parquet"
-REPORT = Path("docs/DATA_REPORT.md")
 
 # OFF's ingredients_tags are normalized to its English taxonomy and include
 # parent ingredients (cocoa-butter -> cocoa, wheat-flour -> wheat), so a few tags
@@ -73,8 +74,6 @@ def main():
         commodity_rows.append((name, tag_list, n, n_declared))
 
     lines = [
-        "# Data report",
-        "",
         "## Open Food Facts — Spain subset",
         "",
         f"Generated {date.today()} by `data/report_off_spain.py` from `${{DATA_DIR}}/clean/off_spain.parquet`.",
@@ -112,7 +111,7 @@ def main():
         "",
     ]
 
-    REPORT.write_text("\n".join(lines), encoding="utf-8")
+    write_section("off-spain", "\n".join(lines))
     print("\n".join(lines))
 
 

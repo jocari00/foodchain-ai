@@ -26,6 +26,9 @@ Store per product: exposure per commodity, share from declared vs estimated perc
 ## Price data
 - Commodity prices: World Bank commodity price data ("Pink Sheet"), monthly → `${DATA_DIR}/clean/commodity_prices.parquet` (columns: `date`, `commodity`, `price`, `unit`).
 - Retail prices: Eurostat HICP sub-indices (ECOICOP food categories, e.g. chocolate) for Spain and EU, monthly → `${DATA_DIR}/clean/hicp.parquet`.
+  - Use dataset `prc_hicp_minr` (ECOICOP ver.2, Dec 2014 → present). The old `prc_hicp_midx` stopped in Dec 2025.
+  - Codes: cocoa → `CP01185` (chocolate, cocoa products), coffee → `CP01220`, sugar → `CP01181`, wheat → `CP01113` (bread and bakery). Sunflower oil has no clean index (`CP01151` vegetable oils is mostly olive oil in Spain).
+  - World Bank prices are USD, HICP is EUR: convert with the monthly EUR/USD rate.
 - Verify series availability and date overlap before building models; record findings in `docs/DATA_REPORT.md`.
 
 ## Price impact (how the pieces combine)
