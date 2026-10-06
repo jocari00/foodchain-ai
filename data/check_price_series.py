@@ -10,24 +10,10 @@ Output: "Price series" section of docs/DATA_REPORT.md
 Run from the repo root: python data/check_price_series.py
 """
 
-import io
-import json
-import urllib.request
-
 import pandas as pd
 
 from report_utils import write_section
-
-# The World Bank changes this URL with each release. If it 404s, copy the new
-# "Monthly prices" link from https://www.worldbank.org/en/research/commodity-markets
-PINK_SHEET_URL = (
-    "https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026"
-    "/related/CMO-Historical-Data-Monthly.xlsx"
-)
-EUROSTAT_URL = (
-    "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr"
-    "?geo=ES&unit=I15&format=JSON&lang=en"
-)
+from sources import load_eurostat, load_world_bank
 
 # commodity → (World Bank column, Eurostat ECOICOP ver.2 code)
 PAIRS = {
@@ -39,39 +25,10 @@ PAIRS = {
 }
 
 
-def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=180) as response:
-        return response.read()
-
-
-def load_world_bank() -> pd.DataFrame:
-    """Monthly prices: one column per commodity, index = month (Timestamp)."""
-    raw = pd.read_excel(io.BytesIO(fetch(PINK_SHEET_URL)), sheet_name="Monthly Prices", header=None)
-    # Header row is the one with the commodity names; units are on the next row.
-    header = raw.index[raw.apply(lambda r: r.astype(str).str.contains("Cocoa").any(), axis=1)][0]
-    df = raw.iloc[header + 2 :].copy()
-    df.columns = raw.iloc[header]
-    df.index = pd.to_datetime(df.iloc[:, 0].str.replace("M", "-"), format="%Y-%m")
-    return df.drop(columns=df.columns[0]).apply(pd.to_numeric, errors="coerce")
-
-
-def load_eurostat(codes: list[str]) -> pd.DataFrame:
+def load_hicp_spain(codes: list[str]) -> pd.DataFrame:
     """Monthly HICP indices for Spain: one column per ECOICOP code, index = month."""
-    query = "".join(f"&coicop18={c}" for c in codes)
-    data = json.loads(fetch(EUROSTAT_URL + query))
-    # JSON-stat: values are keyed by a flat position over all dimensions.
-    sizes = data["size"]
-    dims = data["id"]
-    labels = {d: {i: k for k, i in data["dimension"][d]["category"]["index"].items()} for d in dims}
-    rows = []
-    for flat, value in data["value"].items():
-        position, coords = int(flat), {}
-        for dim, size in reversed(list(zip(dims, sizes))):
-            coords[dim] = labels[dim][position % size]
-            position //= size
-        rows.append((coords["time"], coords["coicop18"], value))
-    df = pd.DataFrame(rows, columns=["time", "coicop", "value"])
-    df = df.pivot(index="time", columns="coicop", values="value")
+    df = load_eurostat("prc_hicp_minr", geo="ES", unit="I15", coicop18=codes)
+    df = df.pivot(index="time", columns="coicop18", values="value")
     df.index = pd.to_datetime(df.index, format="%Y-%m")
     return df.sort_index()
 
@@ -86,7 +43,7 @@ def change(series: pd.Series, start: str, end: str) -> str:
 
 def main():
     wb = load_world_bank()
-    hicp = load_eurostat([code for _, code in PAIRS.values()])
+    hicp = load_hicp_spain([code for _, code in PAIRS.values()])
 
     lines = [
         "## Price series (Week 1 check)",
