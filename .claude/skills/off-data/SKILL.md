@@ -21,7 +21,10 @@ description: Use when loading, filtering, querying or cleaning Open Food Facts (
 
 ## Ingredient percentages
 - OFF gives declared percentages for some ingredients and **estimated** percentages (with min/max bounds) for others. Store both and a flag `is_declared`.
-- Use declared values when present; otherwise the estimate. Report what share of exposure comes from estimates.
+- Exposure uses `percent_estimate`: OFF gives it as a share of the **whole product** at every nesting level.
+- The declared `percent` is the label value: for sub-ingredients it is usually **relative to the parent** ("chocolate 20% (cocoa 70%)" → cocoa is 14% of the product, not 70%). Never sum it; use it to validate estimates and to report what share of exposure is backed by a declared %.
+- `ingredients_with_specified_percent_n` in the dump is unreliable; read percentages from the `ingredients` JSON (exploded in `${DATA_DIR}/clean/ingredients.parquet` by `data/ingredients.py`).
+- OFF wraps allergens in underscores (`harina de _trigo_`): strip them before matching text.
 - Sanity checks: percentages of top-level ingredients should sum to ≈100; nested sub-ingredients must not be double-counted.
 
 ## Known pitfalls
