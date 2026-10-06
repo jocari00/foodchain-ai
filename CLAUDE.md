@@ -4,8 +4,11 @@ AI that maps supermarket products (Open Food Facts, Spain) to their exposure to 
 
 Full plan, scope and sprints: @docs/PLAN.md
 
-## Core loop (the only thing that must work in the demo)
-"Cocoa +40%" → exposed products → estimated price impact → substitutes → explained by an LLM agent that calls our models as tools.
+## Scope
+- 10 AI components in 3 tiers (see docs/PLAN.md).
+- Tier 1 is the core loop ("cocoa +40%" → exposed products → price impact, explained by the LLM agent) and must always work.
+- Tiers 2–3 must never break Tier 1.
+- Every model ships a v0 with baseline + metric before any v1.
 
 ## Repo layout
 - `data/` — ingestion scripts + Parquet outputs (`data/raw`, `data/clean`, `data/features`). Large files are gitignored.

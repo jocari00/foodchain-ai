@@ -17,6 +17,12 @@ Every model must answer: **"How much better is it than a simple baseline, on dat
    - Linker → macro F1 (secondary: precision, recall per commodity)
    - Pass-through → MAE on the backtest period (secondary: direction accuracy)
    - Substitutes → precision@5 on a small hand-checked set
+   - Function classifier → macro F1
+   - Percentage estimator → MAE vs OFF estimate
+   - Ingredient BERT → masked-token accuracy vs frequency baseline
+   - GNN / shock detector → AUC
+   - Optimizer → % of outputs passing all constraints vs random search
+   - Agent → task success on 20 scripted questions
 4. **Time-based splits for anything with time**: train on the past, test on later months. Never random-split time series.
 
 ## Logging
