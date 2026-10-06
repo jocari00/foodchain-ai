@@ -6,6 +6,9 @@
 # - `include` / `exclude` examples are real ingredient texts from OFF Spain (data/clean/unique_ingredients.parquet),
 #   with the number of products in brackets in the comments. Use them for keyword baselines, LLM prompts and tests.
 # - `off_tags`: OFF ingredient ids that count as this commodity (OFF also adds parent ids, e.g. cocoa-butter -> cocoa).
+#   They are a LOWER BOUND, not ground truth: OFF misses or mis-tags many texts, e.g. Catalan "farina de blat"
+#   (wheat flour) is tagged en:corn-flour, and "girasol" is often the ambiguous en:sunflower. Use them for quick
+#   counts and as a baseline; the linker (C1) is what should decide.
 
 version: 1
 
@@ -31,7 +34,7 @@ commodities:
     off_tags: [en:cocoa, en:chocolate]
     notes: Chocolate is itself a mix (cocoa + sugar + milk). If its sub-ingredients are listed, use them; otherwise count the whole chocolate % as cocoa and flag it.
     prices:
-      world_bank: Cocoa                        # $/kg
+      world_bank: [Cocoa]                      # $/kg
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01185, label: "Chocolate, cocoa and cocoa-based food products", quality: good}
 
   - id: coffee
@@ -48,7 +51,7 @@ commodities:
     off_tags: [en:coffee]
     notes: Only 748 products, but many are 100% coffee (exposure ~100%), which makes them strong demo cases.
     prices:
-      world_bank: ["Coffee, Arabica", "Coffee, Robusta"]   # $/kg. Robusta drives instant coffee; use both as features.
+      world_bank: ["Coffee, Arabica", "Coffee, Robusta"]   # $/kg. First = main series; Robusta drives instant coffee.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01220, label: "Coffee and coffee substitutes", quality: good}
 
   - id: sugar
@@ -65,7 +68,7 @@ commodities:
       - lactosa / fructosa                               # other sugars, not cane/beet
     off_tags: [en:sugar, en:invert-sugar]
     prices:
-      world_bank: Sugar, EU                    # $/kg. EU sugar is the relevant market for Spain; Sugar, world as a feature.
+      world_bank: ["Sugar, EU", "Sugar, world"]   # $/kg. EU sugar is the relevant market for Spain; world as a feature.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", quality: good}
 
   - id: wheat
@@ -79,10 +82,10 @@ commodities:
       - trigo sarraceno / alforfón / buckwheat   # buckwheat is not wheat
       - contiene gluten / sin gluten             # allergen statements
       - harina (unspecified)                     # see `ambiguous`
-    off_tags: [en:wheat, en:wheat-starch, en:wheat-gluten]
-    notes: A bare "gluten" in EU labels is almost always wheat gluten -> wheat.
+    off_tags: [en:wheat, en:wheat-starch, en:wheat-gluten, en:gluten, en:spelt]
+    notes: A bare "gluten" in EU labels is almost always wheat gluten -> wheat. OFF files en:gluten and en:spelt outside en:wheat, hence the extra tags.
     prices:
-      world_bank: Wheat, US HRW                # $/mt. Wheat, US SRW as a second feature.
+      world_bank: ["Wheat, US HRW", "Wheat, US SRW"]   # $/mt. First = main series.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01113, label: "Bread and bakery products", quality: medium}
       # Medium: bread prices are mostly labour/energy; wheat is a small cost share. Expect weak pass-through (that is a finding, not a bug).
 
@@ -99,7 +102,7 @@ commodities:
     off_tags: [en:sunflower-oil]
     notes: '"girasol" alone in an ingredient list means sunflower oil (OFF maps it to en:sunflower-oil).'
     prices:
-      world_bank: Sunflower oil                # $/mt, from 2002
+      world_bank: [Sunflower oil]              # $/mt, from 2002
       hicp:
         dataset: prc_hicp_minr
         geo: ES

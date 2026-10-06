@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
+import yaml
 from dotenv import load_dotenv
 
 from report_utils import write_section
@@ -20,18 +21,10 @@ DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
 
 CLEAN = DATA_DIR / "clean" / "off_spain.parquet"
 
-# OFF's ingredients_tags are normalized to its English taxonomy and include
-# parent ingredients (cocoa-butter -> cocoa, wheat-flour -> wheat), so a few tags
-# per commodity catch most derived ingredients. Extra tags cover derived
-# ingredients that OFF does not file under the parent (see the commodity-mapping
-# skill). This is a rough Week 1 count, not the ingredient linker.
-COMMODITY_TAGS = {
-    "cocoa": ["en:cocoa", "en:chocolate"],
-    "coffee": ["en:coffee"],
-    "sugar": ["en:sugar"],
-    "wheat": ["en:wheat", "en:wheat-starch", "en:wheat-gluten"],
-    "sunflower_oil": ["en:sunflower-oil"],
-}
+# OFF tags per commodity come from the taxonomy (single source of truth). They are a lower bound:
+# OFF misses or mis-tags some texts. This is a rough count, not the ingredient linker.
+TAXONOMY = Path("data/taxonomy/commodities.yaml")
+COMMODITY_TAGS = {c["id"]: c["off_tags"] for c in yaml.safe_load(TAXONOMY.read_text(encoding="utf-8"))["commodities"]}
 
 # Percentages live inside the `ingredients` JSON, at every nesting level.
 # `percent` = declared on the label; `percent_estimate` = computed by OFF.
@@ -104,7 +97,8 @@ def main():
         "- `ingredients_with_specified_percent_n` in the dump is unreliable (0 for products that do declare %),",
         "  so percentages are read from the `ingredients` JSON instead.",
         "- Commodity counts use OFF's normalized `ingredients_tags` (which include parent ingredients).",
-        "  They are an approximation for the Week 1 scope gate, not the output of the ingredient linker.",
+        "  Tags per commodity come from `data/taxonomy/commodities.yaml`. They are a **lower bound**: OFF misses",
+        "  or mis-tags some texts (e.g. Catalan \"farina de blat\" = wheat flour is tagged as corn flour).",
         "  Ingredients OFF could not recognize are missed; ambiguous ones (\"vegetable oil\") are not counted.",
         "- Deliberately not counted: `en:added-sugar` (a group that includes glucose syrup, dextrose…),",
         "  `en:sunflower-lecithin` (not oil), bare `en:sunflower` (oil or seeds?), `en:buckwheat` (not wheat).",
