@@ -6,6 +6,11 @@ Output: ${DATA_DIR}/clean/ingredients.parquet         one row per (product, ingr
         "Ingredients" section of docs/DATA_REPORT.md
 
 Run from the repo root: python data/ingredients.py
+
+Percent columns:
+- `percent_estimate` (OFF) is a share of the WHOLE product at every depth: use it for exposure.
+- `percent` is the value printed on the label. For sub-ingredients it is usually relative to the parent
+  ("chocolate 20% (cocoa 70%)" -> cocoa has percent 70, but is 14% of the product). Do not sum it.
 """
 
 import json
@@ -28,24 +33,31 @@ OUT_UNIQUE = DATA_DIR / "clean" / "unique_ingredients.parquet"
 
 
 def normalize(text):
-    """Lowercase, trim, collapse spaces, drop trailing punctuation: 'Azúcar. ' -> 'azúcar'."""
+    """Lowercase, drop allergen underscores, collapse spaces, trim punctuation: 'Harina de _trigo_. ' -> 'harina de trigo'."""
     if not text:
         return None
-    text = re.sub(r"\s+", " ", text.lower()).strip(" .,;:*_-")
+    text = re.sub(r"\s+", " ", text.lower().replace("_", " ")).strip(" .,;:*-")
     return text or None
 
 
-def flatten(code, lang, items, depth=0, parent_id=None, rows=None):
-    """Walk the nested ingredient list; one row per ingredient at every level."""
+def flatten(code, lang, items, depth=0, parent_idx=None, parent_id=None, rows=None):
+    """Walk the nested ingredient list; one row per ingredient at every level.
+
+    `idx` numbers the rows of one product in reading order; `parent_idx` points to the parent row.
+    (Parent ingredient ids are not unique within a product, so link children by index, not by id.)
+    """
     if rows is None:
         rows = []
     for position, item in enumerate(items):
+        idx = len(rows)  # `rows` holds one product only
         rows.append(
             {
                 "code": code,
                 "lang": lang,
+                "idx": idx,
                 "depth": depth,
                 "position": position,
+                "parent_idx": parent_idx,
                 "parent_id": parent_id,
                 "ingredient_id": item.get("id"),
                 "text": item.get("text"),
@@ -60,7 +72,7 @@ def flatten(code, lang, items, depth=0, parent_id=None, rows=None):
             }
         )
         if item.get("ingredients"):
-            flatten(code, lang, item["ingredients"], depth + 1, item.get("id"), rows)
+            flatten(code, lang, item["ingredients"], depth + 1, idx, item.get("id"), rows)
     return rows
 
 
@@ -83,10 +95,11 @@ def main():
 
     rows = []
     for code, ingredients, lang in products:
-        flatten(code, lang, json.loads(ingredients), rows=rows)
+        rows.extend(flatten(code, lang, json.loads(ingredients)))
     df = pd.DataFrame(rows)
     for col in ["percent", "percent_estimate", "percent_min", "percent_max"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
+    df["parent_idx"] = df["parent_idx"].astype("Int64")  # None for top-level rows
 
     con.register("df", df)
     con.sql(f"COPY df TO '{OUT}' (FORMAT parquet)")
@@ -125,6 +138,10 @@ def main():
         SELECT code, sum(percent_estimate) AS s FROM df WHERE depth = 0 GROUP BY code
     """).df()["s"]
     pct_sum_ok = ((sums - 100).abs() <= 5).mean()
+    leaf_sums = con.sql("""
+        SELECT code, sum(percent_estimate) AS s FROM df WHERE NOT has_children GROUP BY code
+    """).df()["s"]
+    leaf_sum_ok = ((leaf_sums - 100).abs() <= 5).mean()
 
     lang_share = df.drop_duplicates("code")["lang"].value_counts(normalize=True, dropna=False).head(5)
 
@@ -144,14 +161,18 @@ def main():
         f"| … appearing in ≥2 products / ≥10 products | {n_unique_2plus:,} / {n_unique_10plus:,} |",
         f"| Share of ingredient occurrences covered by the top 5,000 texts | {rows_covered_top5k:.1%} |",
         f"| Products whose top-level estimates sum to 100 ± 5 | {pct_sum_ok:.1%} |",
+        f"| Products whose leaf (no children) estimates sum to 100 ± 5 | {leaf_sum_ok:.1%} |",
         "",
         "Ingredient list language (share of products): "
         + ", ".join(f"{lang or 'unknown'} {share:.0%}" for lang, share in lang_share.items()),
         "",
         "### Notes",
         "",
-        "- Exposure must sum only **leaf** ingredients, or only top-level ones: a parent's % already includes its",
-        "  children (`has_children` marks parents). Summing every row double counts.",
+        "- For exposure use `percent_estimate`: it is a share of the whole product at every depth. Sum only",
+        "  **leaf** rows (`has_children = false`), or only top-level rows; summing every row double counts.",
+        "- Do **not** sum `percent` (the label value): for sub-ingredients it is usually relative to the parent",
+        "  (\"chocolate 20% (cocoa 70%)\"). Use it as a declared fact, e.g. to validate estimates.",
+        "- Link children to parents with `parent_idx` → `idx` (ingredient ids repeat within a product).",
         "- The ~5% of products whose top-level estimates do not sum to ~100 have inconsistent OFF estimates",
         "  (not a parsing problem): normalize per product before computing exposure, and use them as hard",
         "  cases for the ingredient % estimator (C2).",
