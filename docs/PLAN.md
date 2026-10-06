@@ -22,7 +22,7 @@ Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/we
 - **Reformulation Copilot:** suggests reformulations that keep ingredient function and flavor, improve Nutri-Score, and cut cost and commodity risk.
 - **LLM agent:** calls all models as tools and explains the results.
 
-**Commodities in scope:** cocoa first, then 2–4 more if coverage allows (coffee, sugar, wheat, sunflower oil). Decided at the end of Week 1.
+**Commodities in scope (Week 1 gate):** cocoa (lead demo), coffee, sugar, wheat, sunflower oil, all five, defined in `data/taxonomy/commodities.yaml`. Coverage and price-index quality per commodity in `docs/DATA_REPORT.md`; sunflower oil uses a derived retail index (approximate).
 **Market:** products sold in Spain (Open Food Facts, filtered by country).
 
 ## Components
