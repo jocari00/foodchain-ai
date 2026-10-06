@@ -1,0 +1,125 @@
+# Commodity taxonomy v1 — source of truth for the linker (C1), exposure table and price model (C5).
+# Scope decision (Week 1 gate): all five candidate commodities stay in scope. See docs/DATA_REPORT.md.
+#
+# How to use:
+# - Every ingredient maps to exactly one `id` below, or to `none`.
+# - `include` / `exclude` examples are real ingredient texts from OFF Spain (data/clean/unique_ingredients.parquet),
+#   with the number of products in brackets in the comments. Use them for keyword baselines, LLM prompts and tests.
+# - `off_tags`: OFF ingredient ids that count as this commodity (OFF also adds parent ids, e.g. cocoa-butter -> cocoa).
+
+version: 1
+
+rules:
+  - Derived ingredients map to their source commodity (cocoa butter -> cocoa, wheat starch -> wheat, invert sugar -> sugar).
+  - Ambiguous ingredients map to `none` unless the source is stated, and are flagged for review (see `ambiguous` below).
+  - Spanish, Catalan and English (and the French/German labels also found in OFF Spain) must all map.
+  - Allergen statements ("contiene gluten", "sin gluten", "puede contener trazas de...") are not ingredients -> `none`.
+  - Additives (E-numbers) are never commodities, even when made from one (sunflower lecithin E322 -> `none`).
+
+commodities:
+  - id: cocoa
+    name: Cocoa
+    description: Cocoa beans and everything made from them, including chocolate used as an ingredient.
+    include:
+      es: [manteca de cacao, pasta de cacao, cacao, cacao desgrasado en polvo, cacao en polvo, chocolate, chocolate con leche, chocolate negro, cacao desgrasado]
+      ca: [mantega de cacau, cacau en pols, cacau desgreixat en pols, xocolata, xocolata en pols, cobertura de xocolata, xocolata negra]
+      en: [cocoa butter, cocoa mass, cocoa, cocoa powder, cocoa paste, fat-reduced cocoa powder, milk chocolate, cocoa solids]
+    exclude:
+      - aroma de chocolate      # flavouring, not cocoa
+      - sabor chocolate         # flavouring
+      - algarroba               # carob: a cocoa substitute, not cocoa
+    off_tags: [en:cocoa, en:chocolate]
+    notes: Chocolate is itself a mix (cocoa + sugar + milk). If its sub-ingredients are listed, use them; otherwise count the whole chocolate % as cocoa and flag it.
+    prices:
+      world_bank: Cocoa                        # $/kg
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01185, label: "Chocolate, cocoa and cocoa-based food products", quality: good}
+
+  - id: coffee
+    name: Coffee
+    description: Coffee beans, ground, instant/soluble and decaffeinated coffee, coffee extracts.
+    include:
+      es: [café, café soluble, café descafeinado, café arábica, café molido, café instantáneo, extracto de café]
+      ca: [cafè, cafè soluble]
+      en: [coffee, instant coffee, soluble coffee, coffee powder, coffee beans, green coffee bean extract]
+    exclude:
+      - aroma de café           # flavouring
+      - achicoria               # chicory: coffee substitute
+      - malta                   # barley malt "coffee"
+    off_tags: [en:coffee]
+    notes: Only 748 products, but many are 100% coffee (exposure ~100%), which makes them strong demo cases.
+    prices:
+      world_bank: ["Coffee, Arabica", "Coffee, Robusta"]   # $/kg. Robusta drives instant coffee; use both as features.
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01220, label: "Coffee and coffee substitutes", quality: good}
+
+  - id: sugar
+    name: Sugar
+    description: Sucrose from sugar cane or sugar beet, and sugars made directly from it.
+    include:
+      es: [azúcar, azúcar de caña, jarabe de azúcar invertido, azúcares, azúcar invertido, azúcar caramelizado, azúcar moreno, panela]
+      ca: [sucre, sucre de canya, sucre invertit]
+      en: [sugar, cane sugar, invert sugar syrup, brown sugar, sugar syrup, invert sugar, caramelised sugar, beet sugar]
+    exclude:
+      - edulcorantes / sucralosa / estevia / eritritol   # sweeteners
+      - miel                                             # honey
+      - jarabe de glucosa / dextrosa / maltodextrina     # starch-derived, see `ambiguous`
+      - lactosa / fructosa                               # other sugars, not cane/beet
+    off_tags: [en:sugar, en:invert-sugar]
+    prices:
+      world_bank: Sugar, EU                    # $/kg. EU sugar is the relevant market for Spain; Sugar, world as a feature.
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", quality: good}
+
+  - id: wheat
+    name: Wheat
+    description: Wheat grain and products made from it (flours, semolina, starch, gluten, bran), incl. durum wheat and spelt.
+    include:
+      es: [harina de trigo, trigo, gluten de trigo, almidón de trigo, harina integral de trigo, sémola de trigo duro, salvado de trigo, gluten, espelta]
+      ca: [farina de blat, blat, gluten de blat, midó de blat, sèmola de blat dur, segó de blat, farina integral de blat]
+      en: [wheat flour, wheat, wheat starch, wheat gluten, whole wheat flour, wheat bran, durum wheat semolina, spelt]
+    exclude:
+      - trigo sarraceno / alforfón / buckwheat   # buckwheat is not wheat
+      - contiene gluten / sin gluten             # allergen statements
+      - harina (unspecified)                     # see `ambiguous`
+    off_tags: [en:wheat, en:wheat-starch, en:wheat-gluten]
+    notes: A bare "gluten" in EU labels is almost always wheat gluten -> wheat.
+    prices:
+      world_bank: Wheat, US HRW                # $/mt. Wheat, US SRW as a second feature.
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01113, label: "Bread and bakery products", quality: medium}
+      # Medium: bread prices are mostly labour/energy; wheat is a small cost share. Expect weak pass-through (that is a finding, not a bug).
+
+  - id: sunflower_oil
+    name: Sunflower oil
+    description: Sunflower oil, refined or high-oleic.
+    include:
+      es: [aceite de girasol, girasol, aceite de girasol alto oleico, aceite refinado de girasol, girasol alto oleico, aceite vegetal de girasol]
+      ca: [oli de gira-sol, oli vegetal de gira-sol, oli vegetal de gira-sol alt oleic, oli refinat de gira-sol]
+      en: [sunflower oil, high oleic sunflower oil, sunflower vegetable oil, high oleic sunflower]
+    exclude:
+      - lecitina de girasol     # additive E322
+      - semillas / pipas de girasol   # seeds, not oil
+    off_tags: [en:sunflower-oil]
+    notes: '"girasol" alone in an ingredient list means sunflower oil (OFF maps it to en:sunflower-oil).'
+    prices:
+      world_bank: Sunflower oil                # $/mt, from 2002
+      hicp:
+        dataset: prc_hicp_minr
+        geo: ES
+        code: derived
+        label: "Vegetable oils excluding olive oil (derived)"
+        method: >
+          No sunflower index exists, and ES "Vegetable oils" (CP01151) is ~85% olive oil.
+          Derive non-olive vegetable oils from CP01151 and CP011513 using the yearly HICP item weights
+          (prc_hicp_iw): I_other = (w_151 * I_151 - w_11513 * I_11513) / (w_151 - w_11513).
+          Approximate (ignores annual chain-linking); in Spain non-olive oils are mostly sunflower.
+          Fallback: EU27_2020 CP01151.
+        quality: approximate
+
+# Not commodities in v1, but common enough to need an explicit decision. Map to `none` and log for review.
+ambiguous:
+  - texts: [aceite vegetal, aceites vegetales, grasa vegetal, grasas vegetales, oli vegetal, vegetable oil, vegetable fats]
+    why: Oil type not stated (could be sunflower, palm, rapeseed...). Map to sunflower_oil only if the type is stated elsewhere in the list.
+  - texts: [jarabe de glucosa, jarabe de glucosa y fructosa, dextrosa, maltodextrina, xarop de glucosa, glucose syrup]
+    why: Starch-derived sugars; source can be wheat or maize. Not cane/beet sugar.
+  - texts: [almidón, almidón modificado, midó modificat, starch, modified starch]
+    why: Source not stated (wheat, maize, potato...). Count as wheat only for "almidón de trigo".
+  - texts: [harina, farina, flour, cereales]
+    why: Grain not stated.
