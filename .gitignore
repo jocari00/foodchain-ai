@@ -27,3 +27,7 @@ __pycache__/
 # Node
 node_modules/
 .next/
+
+# CDK output
+infra/cdk.out/
+cdk.context.json

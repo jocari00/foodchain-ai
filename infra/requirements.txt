@@ -1,0 +1,4 @@
+# Infrastructure as code (separate from the app's requirements: only needed to synth/deploy)
+aws-cdk-lib>=2.150
+constructs>=10
+pytest>=8.0
