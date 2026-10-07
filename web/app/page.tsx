@@ -1,9 +1,8 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { API_URL } from "@/lib/api";
+import SearchForm from "./search-form";
 import styles from "./page.module.css";
-
-// Where the FastAPI backend lives. Set API_URL in production (e.g. on Vercel).
-const API_URL = process.env.API_URL ?? "http://localhost:8000";
 
 // Returns the API's greeting, or an error message if the API is down.
 async function fetchHello(): Promise<{ ok: boolean; message: string }> {
@@ -39,6 +38,7 @@ export default function Home() {
       <p>
         Which supermarket products are exposed to global commodity shocks?
       </p>
+      <SearchForm />
       <Suspense fallback={<p>Checking API…</p>}>
         <ApiStatus />
       </Suspense>
