@@ -11,20 +11,16 @@ Series per commodity come from data/taxonomy/commodities.yaml (`prices.world_ban
 Run from the repo root: python data/commodity_prices.py
 """
 
-import os
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 import yaml
-from dotenv import load_dotenv
 
+import storage
 from report_utils import write_section
 from sources import load_eurostat, load_world_bank, load_world_bank_units
 
-load_dotenv()
-DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
-OUT = DATA_DIR / "clean" / "commodity_prices.parquet"
+OUT = storage.path("clean", "commodity_prices.parquet")
 TAXONOMY = Path("data/taxonomy/commodities.yaml")
 
 
@@ -65,8 +61,7 @@ def main():
     df = pd.concat(frames, ignore_index=True)
     df["price_eur"] = df["price"] / df["usd_per_eur"]
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    duckdb.from_df(df).write_parquet(str(OUT))
+    storage.write_parquet(df, OUT)
 
     # --- Coverage report -------------------------------------------------------------
     def change(s, start, end):

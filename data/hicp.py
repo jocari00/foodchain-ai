@@ -9,20 +9,16 @@ Output: ${DATA_DIR}/clean/hicp.parquet
 Run from the repo root: python data/hicp.py
 """
 
-import os
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 import yaml
-from dotenv import load_dotenv
 
+import storage
 from report_utils import write_section
 from sources import load_eurostat
 
-load_dotenv()
-DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
-OUT = DATA_DIR / "clean" / "hicp.parquet"
+OUT = storage.path("clean", "hicp.parquet")
 TAXONOMY = Path("data/taxonomy/commodities.yaml")
 
 GEOS = ["ES", "EU27_2020"]
@@ -96,8 +92,7 @@ def main():
     )
     df = pd.concat([df, derived], ignore_index=True).sort_values(["geo", "coicop", "date"])
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    duckdb.from_df(df).write_parquet(str(OUT))
+    storage.write_parquet(df, OUT)
 
     # --- Coverage report -------------------------------------------------------------
     def change(s, start, end):

@@ -14,22 +14,16 @@ Percent columns:
 """
 
 import json
-import os
 import re
-from pathlib import Path
 
-import duckdb
 import pandas as pd
-from dotenv import load_dotenv
 
+import storage
 from report_utils import write_section
 
-load_dotenv()
-DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
-
-CLEAN = DATA_DIR / "clean" / "off_spain.parquet"
-OUT = DATA_DIR / "clean" / "ingredients.parquet"
-OUT_UNIQUE = DATA_DIR / "clean" / "unique_ingredients.parquet"
+CLEAN = storage.path("clean", "off_spain.parquet")
+OUT = storage.path("clean", "ingredients.parquet")
+OUT_UNIQUE = storage.path("clean", "unique_ingredients.parquet")
 
 
 def normalize(text):
@@ -77,7 +71,8 @@ def flatten(code, lang, items, depth=0, parent_idx=None, parent_id=None, rows=No
 
 
 def main():
-    con = duckdb.connect()
+    con = storage.connect()
+    storage.ensure_parent(OUT)
 
     # Language of the ingredient list = the language whose text equals the "main" text.
     products = con.sql(f"""
@@ -105,16 +100,37 @@ def main():
     con.sql(f"COPY df TO '{OUT}' (FORMAT parquet)")
 
     # One row per distinct normalized text. Most common OFF id and language kept as hints.
+    # Ties are broken deterministically (canonical en: ids first, then alphabetical) so reruns match;
+    # DuckDB's mode() picks an arbitrary value on ties.
     con.sql(f"""
         COPY (
+            WITH ids AS (
+                SELECT text_norm, ingredient_id, count(*) AS n FROM df
+                WHERE text_norm IS NOT NULL GROUP BY text_norm, ingredient_id
+            ),
+            langs AS (
+                SELECT text_norm, lang, count(*) AS n FROM df
+                WHERE text_norm IS NOT NULL GROUP BY text_norm, lang
+            ),
+            top_id AS (
+                SELECT text_norm,
+                       first(ingredient_id ORDER BY n DESC, ingredient_id LIKE 'en:%' DESC, ingredient_id) AS top_ingredient_id
+                FROM ids GROUP BY text_norm
+            ),
+            top_lang AS (
+                SELECT text_norm, first(lang ORDER BY n DESC, lang NULLS LAST) AS top_lang
+                FROM langs GROUP BY text_norm
+            )
             SELECT
                 text_norm AS text,
                 count(DISTINCT code) AS n_products,
-                mode(ingredient_id) AS top_ingredient_id,
+                any_value(top_ingredient_id) AS top_ingredient_id,
                 count(DISTINCT ingredient_id) AS n_ingredient_ids,
-                mode(lang) AS top_lang,
+                any_value(top_lang) AS top_lang,
                 avg(is_in_taxonomy::INT) > 0.5 AS is_in_taxonomy
             FROM df
+            JOIN top_id USING (text_norm)
+            JOIN top_lang USING (text_norm)
             WHERE text_norm IS NOT NULL
             GROUP BY text_norm
             ORDER BY n_products DESC, text
