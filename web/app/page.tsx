@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { API_URL } from "@/lib/api";
@@ -39,6 +40,9 @@ export default function Home() {
         Which supermarket products are exposed to global commodity shocks?
       </p>
       <SearchForm />
+      <p>
+        Or run a scenario: <Link href="/scenario?commodity=cocoa&shock=40">what if cocoa rises 40%?</Link>
+      </p>
       <Suspense fallback={<p>Checking API…</p>}>
         <ApiStatus />
       </Suspense>

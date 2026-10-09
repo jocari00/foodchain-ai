@@ -53,3 +53,62 @@ export function getProduct(code: string): Promise<Product | null> {
 export function tagLabel(tag: string | null): string {
   return tag ? tag.replace(/^[a-z]{2}:/, "").replaceAll("-", " ") : "";
 }
+
+export type Commodity = {
+  id: string;
+  name: string;
+  exposed_products: number;
+  price_model_reliable: boolean;
+  retail_category: string;
+};
+
+export type ScenarioProduct = {
+  code: string;
+  name: string | null;
+  brands: string | null;
+  category: string | null;
+  exposure_pct: number;
+  declared_share: number;
+  estimated_price_change_pct: number | null;
+};
+
+export type Scenario = {
+  commodity: string;
+  name: string;
+  shock_pct: number;
+  horizon_months: number;
+  category: {
+    retail_index: string;
+    label: string;
+    typical_exposure_pct: number | null;
+    price_model_reliable: boolean;
+    impact_pct: number | null;
+    impact_path_pct: number[] | null;
+    long_run_elasticity: number | null;
+  };
+  exposed_products: number;
+  products: ScenarioProduct[];
+  note: string;
+};
+
+export async function getCommodities(): Promise<Commodity[]> {
+  const data = await getJson<{ commodities: Commodity[] }>("/commodities");
+  return data?.commodities ?? [];
+}
+
+export async function runScenario(commodity: string, shockPct: number): Promise<Scenario | null> {
+  const response = await fetch(`${API_URL}/scenario`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commodity, shock_pct: shockPct, limit: 50 }),
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`API /scenario: HTTP ${response.status}`);
+  return response.json();
+}
+
+// +3.4% / -1.2%
+export function signedPct(value: number): string {
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}

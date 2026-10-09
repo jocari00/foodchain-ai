@@ -30,6 +30,10 @@ def products_path() -> str:
     return f"{config.DATA_DIR.rstrip('/')}/clean/off_spain.parquet"
 
 
+def exposure_path() -> str:
+    return f"{config.DATA_DIR.rstrip('/')}/features/exposure.parquet"
+
+
 def _load(path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     if path.startswith("s3://"):
@@ -57,7 +61,18 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
         FROM read_parquet('{path}')
         WHERE ingredients IS NOT NULL AND ingredients <> '[]'
     """)
+    # Commodity exposure per product (data/exposure.py), used by scenarios. Optional: empty if not built yet.
+    try:
+        con.sql(f"CREATE TABLE exposure AS SELECT * FROM read_parquet('{exposure_path()}')")
+    except duckdb.IOException:
+        con.sql("CREATE TABLE exposure (code VARCHAR, commodity VARCHAR, exposure_pct DOUBLE, "
+                "declared_share DOUBLE, n_ingredients BIGINT)")
     return con
+
+
+def cursor() -> duckdb.DuckDBPyConnection:
+    """Public alias: other API modules (scenarios) query the same in-memory tables."""
+    return _cursor()
 
 
 def _cursor() -> duckdb.DuckDBPyConnection:

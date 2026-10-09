@@ -70,3 +70,27 @@
 .table td {
   padding: 2px 16px 2px 0;
 }
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.table th,
+.table tr + tr td {
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.table th {
+  font-weight: 600;
+  padding: 6px 16px 6px 0;
+}
+
+.search select {
+  padding: 8px;
+  font: inherit;
+}
+
+.search input[type="number"] {
+  flex: 0 0 90px;
+}
