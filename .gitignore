@@ -27,3 +27,4 @@ __pycache__/
 # Node
 node_modules/
 .next/
+models/**/artifacts/
