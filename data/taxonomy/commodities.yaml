@@ -13,6 +13,7 @@
 version: 1
 
 rules:
+  - Text/id matching (the keyword-baseline linker, data/commodity_rules.py) uses each commodity's `match` regexes. An ingredient matches a commodity if its text or OFF id matches an include pattern and its text and id match no exclude pattern. If several commodities match, the first in this file wins.
   - Derived ingredients map to their source commodity (cocoa butter -> cocoa, wheat starch -> wheat, invert sugar -> sugar).
   - Ambiguous ingredients map to `none` unless the source is stated, and are flagged for review (see `ambiguous` below).
   - Spanish, Catalan and English (and the French/German labels also found in OFF Spain) must all map.
@@ -32,6 +33,10 @@ commodities:
       - sabor chocolate         # flavouring
       - algarroba               # carob: a cocoa substitute, not cocoa
     off_tags: [en:cocoa, en:chocolate]
+    match:   # regexes (Python, case-insensitive) used by data/commodity_rules.py
+      text: ['cacao', 'cacau', 'cocoa', 'chocolat', 'xocolat', 'schokolade', 'kakao']
+      id: ['cocoa', 'chocolat', 'cacao', 'cacau']
+      exclude: ['arom', 'flavo', 'sabor', 'saveur', 'gusto', 'algarrob', 'carob', 'cacauet']
     notes: Chocolate is itself a mix (cocoa + sugar + milk). If its sub-ingredients are listed, use them; otherwise count the whole chocolate % as cocoa and flag it.
     prices:
       world_bank: [Cocoa]                      # $/kg
@@ -49,6 +54,10 @@ commodities:
       - achicoria               # chicory: coffee substitute
       - malta                   # barley malt "coffee"
     off_tags: [en:coffee]
+    match:
+      text: ['caf[eéè]\b', 'coffee', 'kaffee', 'caff[eè]\b']
+      id: ['coffee', ':caf[eé]-', ':caf[eé]$']
+      exclude: ['\bcafe[ií]na\b', '(?<!de)caffeine\b', '^en:caffeine', '\bkoffein\b', 'arom', 'flavo', 'sabor', 'achicoria', 'chicor', 'malta\b']
     notes: Only 748 products, but many are 100% coffee (exposure ~100%), which makes them strong demo cases.
     prices:
       world_bank: ["Coffee, Arabica", "Coffee, Robusta"]   # $/kg. First = main series; Robusta drives instant coffee.
@@ -67,6 +76,10 @@ commodities:
       - jarabe de glucosa / dextrosa / maltodextrina     # starch-derived, see `ambiguous`
       - lactosa / fructosa                               # other sugars, not cane/beet
     off_tags: [en:sugar, en:invert-sugar]
+    match:
+      text: ['az[uú]car', 'sucre', 'sugar', 'zucker', 'zucchero', 'a[cç][uú]car', 'panela']
+      id: ['sugar', 'azucar', 'sucre']
+      exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
     prices:
       world_bank: ["Sugar, EU", "Sugar, world"]   # $/kg. EU sugar is the relevant market for Spain; world as a feature.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", quality: good}
@@ -83,6 +96,10 @@ commodities:
       - contiene gluten / sin gluten             # allergen statements
       - harina (unspecified)                     # see `ambiguous`
     off_tags: [en:wheat, en:wheat-starch, en:wheat-gluten, en:gluten, en:spelt]
+    match:
+      text: ['trigo', '\bblat\b', 'wheat', 'weizen', '\bblé\b', 'frumento', 'grano duro', 'espelta', 'spelt', 'dinkel', '^gluten$', 'gluten de', 'gluten (de )?blat', 'sémola de trigo']
+      id: ['wheat', 'spelt', ':gluten$', 'trigo']
+      exclude: ['sarraceno', 'buckwheat', 'alfor', 'fajol', 'sin gluten', 'sense gluten', 'gluten free', 'sans gluten', 'contien', 'trazas', 'puede contener', 'may contain', 'pot contenir', 'contains', 'traces', 'ma[ií]z', 'blat de moro', 'cornmeal', 'arroz', 'rice']
     notes: A bare "gluten" in EU labels is almost always wheat gluten -> wheat. OFF files en:gluten and en:spelt outside en:wheat, hence the extra tags.
     prices:
       world_bank: ["Wheat, US HRW", "Wheat, US SRW"]   # $/mt. First = main series.
@@ -100,6 +117,10 @@ commodities:
       - lecitina de girasol     # additive E322
       - semillas / pipas de girasol   # seeds, not oil
     off_tags: [en:sunflower-oil]
+    match:
+      text: ['girasol', 'gira-sol', 'sunflower', 'tournesol', 'sonnenblume', 'girasole']
+      id: ['sunflower', 'girasol', 'tournesol']
+      exclude: ['lecit', 'lécit', '^(semillas?|pipas?|granos?|llavors?|graines?) de', '(?<!de )\bpipas?\b', 'seeds?$', 'seeds? \(', 'sunflower-seed', 'kerne\b', 'harina', 'flour', 'prote', '\ben aceite', '\bin sunflower oil', '\bà l.huile']
     notes: '"girasol" alone in an ingredient list means sunflower oil (OFF maps it to en:sunflower-oil).'
     prices:
       world_bank: [Sunflower oil]              # $/mt, from 2002
