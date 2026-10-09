@@ -1,6 +1,6 @@
 # FoodChain AI
 
-AI that maps supermarket products (Open Food Facts, Spain) to their exposure to global commodity shocks, predicts shelf-price impact, and suggests less-exposed substitutes. Hackathon project for an AI course (7 weeks, 6 people, ~2 h/person/week).
+AI that maps supermarket products (Open Food Facts, Spain) to their exposure to global commodity shocks, predicts shelf-price impact, and suggests less-exposed substitutes. Graded in two courses from one codebase: **AI** (the 10 models) and **Cloud Solutions** (the AWS architecture; MVP due 20 Nov 2026). 7 weeks, 6 people, ~2 h/person/week.
 
 Full plan, scope and sprints: @docs/PLAN.md
 
@@ -9,6 +9,8 @@ Full plan, scope and sprints: @docs/PLAN.md
 - Tier 1 is the core loop ("cocoa +40%" → exposed products → price impact, explained by the LLM agent) and must always work.
 - Tiers 2–3 must never break Tier 1.
 - Every model ships a v0 with baseline + metric before any v1.
+- Cloud runs in parallel: what works locally gets its AWS version the same or next week. Pay-per-use services only (no EC2, RDS). Infra as code with AWS CDK (Python, bootstrap-free).
+- **Front end and backend both run on AWS.** Environment is **AWS Academy Learner Lab**: `us-east-1`, every service uses the pre-created `LabRole` (we cannot create IAM roles), Lambda max 10 concurrent, SageMaker CPU only, **no Bedrock / Amplify / CloudFront / Budgets**. Exceeding a lab limit can delete the account. Constraints table in docs/PLAN.md.
 
 ## Repo layout
 - `data/` — ingestion scripts + Parquet outputs (`data/raw`, `data/clean`, `data/features`). Large files are gitignored.
@@ -19,7 +21,7 @@ Full plan, scope and sprints: @docs/PLAN.md
 - `docs/` — plan, evaluation results, demo script.
 
 ## Stack
-Python 3.11, DuckDB + Parquet, Hugging Face transformers / sentence-transformers, LightGBM, scikit-learn, MLflow (local), FastAPI, Next.js (TypeScript), Docker. Training runs on Kaggle/Colab, not locally.
+Python 3.11, DuckDB + Parquet, Hugging Face transformers / sentence-transformers, LightGBM, scikit-learn, MLflow (local), FastAPI, Next.js (TypeScript), Docker. AWS: S3, Athena, Lambda (API + front end), ECR, EventBridge, Fargate, Step Functions, SageMaker training jobs (CPU), Secrets Manager, CDK. Final models are trained on SageMaker; LLM is an external free tier (Gemini/Groq).
 
 ## Rules
 - **Scope is fixed by docs/PLAN.md.** Do not add features outside the current sprint without asking.
