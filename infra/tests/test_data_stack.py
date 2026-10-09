@@ -1,15 +1,20 @@
-"""Checks on the synthesized CloudFormation template (no AWS account needed)."""
+"""Checks on the synthesized CloudFormation template (no AWS account needed).
+
+Besides the bucket settings, these guard the Learner Lab rules: no IAM roles or policies, no custom
+resources (they need their own role), no bootstrap dependency, no AWS Budgets.
+"""
+
+import json
 
 import aws_cdk as cdk
-import pytest
 from aws_cdk.assertions import Match, Template
 
 from stacks.data_stack import DataStack
 
 
-def template(budget_email=None) -> Template:
+def template() -> Template:
     app = cdk.App()
-    return Template.from_stack(DataStack(app, "Test", budget_email=budget_email))
+    return Template.from_stack(DataStack(app, "Test", synthesizer=cdk.BootstraplessSynthesizer()))
 
 
 def test_bucket_is_private_encrypted_and_expires_raw():
@@ -31,13 +36,11 @@ def test_bucket_is_private_encrypted_and_expires_raw():
 
 
 def test_bucket_is_deleted_on_teardown():
-    t = template()
-    t.has_resource("AWS::S3::Bucket", {"DeletionPolicy": "Delete", "UpdateReplacePolicy": "Delete"})
+    template().has_resource("AWS::S3::Bucket", {"DeletionPolicy": "Delete", "UpdateReplacePolicy": "Delete"})
 
 
 def test_bucket_requires_ssl():
-    t = template()
-    t.has_resource_properties(
+    template().has_resource_properties(
         "AWS::S3::BucketPolicy",
         {"PolicyDocument": {"Statement": Match.array_with([
             Match.object_like({"Effect": "Deny", "Condition": {"Bool": {"aws:SecureTransport": "false"}}})
@@ -45,25 +48,20 @@ def test_bucket_requires_ssl():
     )
 
 
-def test_roles_are_scoped_to_prefixes():
-    t = template()
-    t.resource_count_is("AWS::IAM::Role", 3)  # ingest, app, + CDK's auto-delete helper
-    policies = t.find_resources("AWS::IAM::Policy")
-    text = str(policies)
-    for prefix in ["/raw/*", "/clean/*", "/features/*", "/models/*"]:
-        assert prefix in text
-    assert "s3:*" not in text  # no wildcard S3 permissions
+def test_learner_lab_no_iam_no_custom_resources_no_budgets():
+    resources = template().to_json()["Resources"]
+    types = {r["Type"] for r in resources.values()}
+    forbidden = {t for t in types if t.startswith("AWS::IAM::") or t.startswith("Custom::")
+                 or t in {"AWS::Lambda::Function", "AWS::Budgets::Budget", "AWS::CloudFormation::CustomResource"}}
+    assert forbidden == set(), f"Learner Lab cannot create these: {forbidden}"
 
 
-@pytest.mark.parametrize("email, expected", [(None, 0), ("team@example.com", 1)])
-def test_budget_only_with_email(email, expected):
-    t = template(email)
-    t.resource_count_is("AWS::Budgets::Budget", expected)
-    if email:
-        t.has_resource_properties(
-            "AWS::Budgets::Budget",
-            {"NotificationsWithSubscribers": Match.array_with([
-                Match.object_like({"Notification": Match.object_like({"Threshold": 10, "NotificationType": "ACTUAL"})}),
-                Match.object_like({"Notification": Match.object_like({"Threshold": 40, "NotificationType": "FORECASTED"})}),
-            ])},
-        )
+def test_no_bootstrap_dependency():
+    t = template().to_json()
+    assert "BootstrapVersion" not in t.get("Parameters", {})
+    assert "CheckBootstrapVersion" not in t.get("Rules", {})
+
+
+def test_outputs_lab_role_arn():
+    outputs = template().to_json()["Outputs"]
+    assert "LabRole" in json.dumps(outputs["LabRoleArn"])
