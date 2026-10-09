@@ -1,0 +1,141 @@
+"""Product search and detail over the Open Food Facts Spain subset.
+
+Reads ${DATA_DIR}/clean/off_spain.parquet (built by data/off_spain.py). On first use, the products
+that have an ingredient list are loaded into an in-memory DuckDB table, so requests don't rescan
+the file. These functions are also the agent's `search_products` tool.
+"""
+
+import json
+import threading
+
+import duckdb
+
+from api import config
+
+# Nutrients shown on the product page (OFF names, per 100 g).
+NUTRIENTS = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
+
+GRADES = {"a", "b", "c", "d", "e"}  # OFF also uses "unknown" / "not-applicable": shown as None
+
+_con = None
+_lock = threading.Lock()
+
+
+class DataNotAvailable(Exception):
+    """The Spain subset has not been built (run data/off_spain.py) or DATA_DIR is wrong."""
+
+
+def products_path() -> str:
+    # Plain string join (not pathlib) so s3:// paths keep working.
+    return f"{config.DATA_DIR.rstrip('/')}/clean/off_spain.parquet"
+
+
+def _load(path: str) -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect()
+    if path.startswith("s3://"):
+        con.sql("INSTALL httpfs; LOAD httpfs; CREATE SECRET (TYPE s3, PROVIDER credential_chain)")
+    # Prefer the Spanish name, then the main one.
+    name = """coalesce(
+        list_filter(product_name, x -> x.lang = 'es')[1].text,
+        list_filter(product_name, x -> x.lang = 'main')[1].text,
+        product_name[1].text)"""
+    con.sql(f"""
+        CREATE TABLE products AS
+        SELECT
+            code,
+            {name} AS name,
+            brands,
+            categories_tags,
+            categories_tags[-1] AS category,
+            nutriscore_grade,
+            nova_group,
+            coalesce(
+                list_filter(ingredients_text, x -> x.lang = 'es')[1].text,
+                list_filter(ingredients_text, x -> x.lang = 'main')[1].text) AS ingredients_text,
+            ingredients,
+            nutriments
+        FROM read_parquet('{path}')
+        WHERE ingredients IS NOT NULL AND ingredients <> '[]'
+    """)
+    return con
+
+
+def _cursor() -> duckdb.DuckDBPyConnection:
+    """A cursor on the shared in-memory table (one per request: DuckDB connections aren't thread-safe)."""
+    global _con
+    with _lock:
+        if _con is None:
+            try:
+                _con = _load(products_path())
+            except duckdb.IOException as e:
+                raise DataNotAvailable(f"Cannot read {products_path()}: run data/off_spain.py first") from e
+        return _con.cursor()
+
+
+def reset():
+    """Forget the loaded table (tests, or after the data is rebuilt)."""
+    global _con
+    with _lock:
+        _con = None
+
+
+def search_products(q: str, limit: int = 20) -> list[dict]:
+    """Products whose name or brand contains `q` (case-insensitive). Names starting with `q` come first."""
+    rows = _cursor().execute(
+        """
+        SELECT code, name, brands, category, nutriscore_grade
+        FROM products
+        WHERE name ILIKE '%' || $q || '%' OR brands ILIKE '%' || $q || '%'
+        ORDER BY name ILIKE $q || '%' DESC, length(name), code
+        LIMIT $limit
+        """,
+        {"q": q, "limit": limit},
+    ).fetchall()
+    return [
+        {"code": code, "name": name, "brands": brands, "category": category, "nutriscore": _grade(nutriscore)}
+        for code, name, brands, category, nutriscore in rows
+    ]
+
+
+def _grade(nutriscore: str | None) -> str | None:
+    return nutriscore if nutriscore in GRADES else None
+
+
+def _ingredient(item: dict) -> dict:
+    """One ingredient for the API: label text, OFF id, estimated % of the product, declared % if any."""
+    return {
+        "text": item.get("text"),
+        "id": item.get("id"),
+        "percent_estimate": item.get("percent_estimate"),
+        "percent_declared": item.get("percent"),
+        "ingredients": [_ingredient(i) for i in item.get("ingredients") or []],
+    }
+
+
+def get_product(code: str) -> dict | None:
+    row = _cursor().execute(
+        """
+        SELECT code, name, brands, categories_tags, nutriscore_grade, nova_group,
+               ingredients_text, ingredients, nutriments
+        FROM products WHERE code = $code
+        """,
+        {"code": code},
+    ).fetchone()
+    if row is None:
+        return None
+    code, name, brands, categories, nutriscore, nova, ingredients_text, ingredients, nutriments = row
+    # Stored as float32: round away the noise (0.10000000149 -> 0.1).
+    nutrition = {
+        n["name"]: round(n["100g"], 3) for n in nutriments or [] if n["name"] in NUTRIENTS and n["100g"] is not None
+    }
+    return {
+        "code": code,
+        "name": name,
+        "brands": brands,
+        "categories": categories or [],
+        "nutriscore": _grade(nutriscore),
+        "nova_group": nova,
+        "ingredients_text": ingredients_text,
+        "ingredients": [_ingredient(i) for i in json.loads(ingredients)],
+        "nutrition_100g": nutrition,
+    }
