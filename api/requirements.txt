@@ -1,0 +1,8 @@
+# Runtime dependencies of the API container only (the full dev set is in ../requirements.txt).
+fastapi>=0.115
+uvicorn>=0.32
+python-dotenv>=1.0
+pyyaml>=6.0
+duckdb>=1.1
+numpy>=1.26
+pandas>=2.2
