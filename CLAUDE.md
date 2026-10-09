@@ -9,7 +9,8 @@ Full plan, scope and sprints: @docs/PLAN.md
 - Tier 1 is the core loop ("cocoa +40%" → exposed products → price impact, explained by the LLM agent) and must always work.
 - Tiers 2–3 must never break Tier 1.
 - Every model ships a v0 with baseline + metric before any v1.
-- Cloud runs in parallel: what works locally gets its AWS version the same or next week. Pay-per-use services only (no App Runner, EC2, RDS). Infra as code with AWS CDK (Python).
+- Cloud runs in parallel: what works locally gets its AWS version the same or next week. Pay-per-use services only (no EC2, RDS). Infra as code with AWS CDK (Python, bootstrap-free).
+- **Front end and backend both run on AWS.** Environment is **AWS Academy Learner Lab**: `us-east-1`, every service uses the pre-created `LabRole` (we cannot create IAM roles), Lambda max 10 concurrent, SageMaker CPU only, **no Bedrock / Amplify / CloudFront / Budgets**. Exceeding a lab limit can delete the account. Constraints table in docs/PLAN.md.
 
 ## Repo layout
 - `data/` — ingestion scripts + Parquet outputs (`data/raw`, `data/clean`, `data/features`). Large files are gitignored.
@@ -20,7 +21,7 @@ Full plan, scope and sprints: @docs/PLAN.md
 - `docs/` — plan, evaluation results, demo script.
 
 ## Stack
-Python 3.11, DuckDB + Parquet, Hugging Face transformers / sentence-transformers, LightGBM, scikit-learn, MLflow (local), FastAPI, Next.js (TypeScript), Docker. AWS: S3, Athena, Lambda, EventBridge, Fargate, Step Functions, Bedrock, CDK. Training runs on Kaggle/Colab, not locally.
+Python 3.11, DuckDB + Parquet, Hugging Face transformers / sentence-transformers, LightGBM, scikit-learn, MLflow (local), FastAPI, Next.js (TypeScript), Docker. AWS: S3, Athena, Lambda (API + front end), ECR, EventBridge, Fargate, Step Functions, SageMaker training jobs (CPU), Secrets Manager, CDK. Final models are trained on SageMaker; LLM is an external free tier (Gemini/Groq).
 
 ## Rules
 - **Scope is fixed by docs/PLAN.md.** Do not add features outside the current sprint without asking.

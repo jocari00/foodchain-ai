@@ -2,14 +2,14 @@
 
 One codebase, **graded in two courses**:
 - **AI course:** the 10 AI components, each with a metric + baseline.
-- **Cloud Solutions course:** the AWS architecture that ingests, scores and serves them. **Cloud MVP + demo due 20 Nov 2026 (Week 7).**
+- **Cloud Solutions course:** the AWS architecture that ingests, trains, scores and serves them. **Front end and backend both run on AWS.** Environment: **AWS Academy Learner Lab** (see constraints below). **Cloud MVP + demo due 20 Nov 2026 (Week 7).**
 
 The cloud work is not a later phase: it runs **in parallel from Week 2** (see "Cloud track").
 
 ## Goal
 
 - **AI:** ship **all 10 AI components**, each with a **metric + baseline**, on top of a **core loop that always works**.
-- **Cloud:** the core loop runs **on AWS**, serverless and pay-per-use: scheduled ingestion → batch scoring pipeline → API → agent on Bedrock, defined as code and torn down after demos.
+- **Cloud:** the core loop runs **on AWS**, serverless and pay-per-use: scheduled ingestion → training on SageMaker → batch scoring pipeline → API + front end on Lambda → LLM agent, defined as code and torn down after demos.
 
 Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/week). That is tight for 10 models, so the rules below are not optional.
 
@@ -21,7 +21,8 @@ Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/we
 4. **Cut depth, not breadth.** A model that runs late stays at v0; it is not dropped.
 5. **Code freeze end of Week 6.**
 6. **Cloud in parallel, not after.** A pipeline step that works locally gets its AWS version the same or the next week.
-7. **Nothing always on.** Only pay-per-use services (Lambda, Step Functions, Fargate tasks, Athena, S3). No App Runner, EC2 or RDS.
+7. **Nothing always on.** Only pay-per-use services (Lambda, Step Functions, Fargate tasks, SageMaker training jobs, Athena, S3). No EC2, RDS, NAT gateways or always-on endpoints.
+8. **Respect Learner Lab limits.** Exceeding a service limit can deactivate the account and delete everything: stay within the limits below.
 
 ## Product
 
@@ -53,7 +54,7 @@ Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth
 
 | Pair | People | Owns |
 |---|---|---|
-| **Coders** | Juli, Jordi | Repo, API, front end, C10 agent, C9 optimizer, **cloud track** (infra as code, Lambda API, Step Functions, Bedrock, monitoring) |
+| **Coders** | Juli, Jordi | Repo, API, front end, C10 agent, C9 optimizer, **cloud track** (infra as code, Lambda API + front end, Step Functions, monitoring) |
 | **Data** | Bosco, Martí | Ingestion, exposure table, C6 function classifier, C8 flavor embeddings, C4 shock detector, **porting their ingestion to Lambda / Fargate** |
 | **Models** | Roger, Pol | C1 linker, C2 % estimator, C5 pass-through, C7 Ingredient BERT, C3 GNN, evaluation |
 
@@ -62,16 +63,16 @@ Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth
 | Layer | Choice |
 |---|---|
 | Data | Python, DuckDB, Parquet |
-| Training | Kaggle / Colab free GPUs, Hugging Face `transformers` + `sentence-transformers` |
+| Training | **SageMaker training jobs (CPU: ml.m5 / ml.c5)**, Hugging Face `transformers` + `sentence-transformers`. Kaggle/Colab only for quick experiments, never for final models |
 | Classic ML | LightGBM, scikit-learn |
 | Graph | PyTorch Geometric |
 | Optimization | DEAP or a custom GA, Optuna |
-| Experiments | MLflow (local) |
+| Experiments | MLflow, file store synced to S3 (no always-on tracking server) |
 | Backend | FastAPI (Docker) → AWS Lambda container image + function URL |
-| Front end | Next.js on Vercel (free tier); AWS Amplify Hosting if time allows |
-| LLM | Free tier (Gemini or Groq) for dev; Amazon Bedrock for the cloud deployment and demo |
-| Cloud | S3, Glue Data Catalog + Athena, Lambda, EventBridge Scheduler, ECS Fargate (scheduled task), Step Functions, Bedrock, IAM, CloudWatch, AWS Budgets |
-| Infrastructure as code | AWS CDK (Python) |
+| Front end | Next.js (standalone build) → **AWS Lambda container image + function URL** (Amplify and CloudFront are not available in Learner Lab) |
+| LLM | **Gemini or Groq free tier**, called from Lambda; API key in **AWS Secrets Manager**. (Bedrock is not available in Learner Lab.) |
+| Cloud | S3, Glue Data Catalog + Athena, Lambda, ECR, EventBridge, ECS Fargate (scheduled task), Step Functions, SageMaker (training jobs), Secrets Manager, CloudWatch + SNS. All with the pre-created **`LabRole`** |
+| Infrastructure as code | AWS CDK (Python), **bootstrap-free** (`cdk bootstrap` creates IAM roles, which Learner Lab forbids); fallback: plain CloudFormation |
 | Collaboration | GitHub (Issues + Project board), Claude Code with shared `.claude/` plugins and skills |
 
 **Portability rule:** every storage path is a config value (`./data` locally → `s3://bucket` on AWS). Ingestion, training, API and front end stay separate components.
@@ -83,8 +84,11 @@ Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth
 | Open Food Facts (Parquet/CSV dump) | Products, ingredients, percentage estimates, nutrition, categories |
 | World Bank Commodity Prices ("Pink Sheet"), monthly | Cocoa, coffee, sugar, wheat, oils |
 | Eurostat HICP (ECOICOP sub-indices), monthly | Retail price indices per food category (Spain / EU) |
-| FAOSTAT | Producing countries and yields per commodity (C4) |
-| Climate data (Copernicus ERA5 / NOAA anomalies) | Temperature / precipitation anomalies in producing regions (C4) |
+| FAOSTAT | Producing countries, yearly production and yields per commodity: the **target** of C4 (bad harvest?) |
+| Climate data: **ERA5** reanalysis (Copernicus; also on the Registry of Open Data on AWS), **CHIRPS** rainfall | Temperature / precipitation anomalies in producing regions (C4 features) |
+| **NOAA Oceanic Niño Index (ONI)** | El Niño / La Niña, monthly (C4 feature; El Niño drove the 2023–24 cocoa crisis) |
+| **EM-DAT** (CRED, free academic registration) | Historical natural disasters (droughts, floods, storms) by country and date (C4 features / labels) |
+| **GDACS**, **NASA EONET** | Live disaster alerts and natural events (the "live radar"; polled by a scheduled Lambda) |
 | FlavorDB / FooDB | Flavor compounds per ingredient (C8) |
 | Nutri-Score public specification | Scoring function for the optimizer (C9) |
 
@@ -104,33 +108,33 @@ Each person takes **one GitHub Issue per week, sized to ~2 h** with Claude Code.
 - Ingest World Bank prices + Eurostat HICP → Parquet.
 - Start labels for C6 function classifier.
 - Agent skeleton (C10).
-- ☁️ **Cloud:** AWS account + **Budget alerts ($10 / $25 / $40)**; **request Bedrock model access** (can take days); CDK app skeleton; S3 bucket with `raw/ clean/ features/`; `DATA_DIR=s3://…` works for the data scripts (DuckDB `httpfs`); upload the clean Parquet files.
+- ☁️ **Cloud:** pick the **demo account** (one teammate's Learner Lab, `us-east-1`); note the credit amount; CDK app (bootstrap-free, `LabRole`) with the S3 bucket `raw/ clean/ features/ models/`; `DATA_DIR=s3://…` works for the data scripts (DuckDB `httpfs`); upload the clean Parquet files; LLM API key in Secrets Manager.
 
 ### Week 3 — Exposure
 - Exposure table (product → ingredient → commodity).
 - FAOSTAT + climate data ingestion.
 - C2 % estimator v0, C5 pass-through v0.
-- ☁️ **Cloud:** price ingestion (`hicp.py`, `commodity_prices.py`) as **Lambda functions on an EventBridge schedule** (monthly); FastAPI as a **Lambda container image + function URL**; Glue Data Catalog + Athena tables over S3.
+- ☁️ **Cloud:** price ingestion (`hicp.py`, `commodity_prices.py`) as **Lambda functions on an EventBridge schedule** (monthly); FastAPI **and the Next.js front end** as **Lambda container images + function URLs**; Glue Data Catalog + Athena tables over S3.
 
 ### Week 4 — 🎯 Core loop live
 - Core loop live on cocoa (Tier 1 end to end).
 - C6 v0, flavor data ingestion, 2024 cocoa backtest + demo chart.
-- Start C7 Ingredient BERT training on Kaggle.
-- ☁️ **Cloud:** Open Food Facts refresh as a **scheduled Fargate task** (DuckDB reads only the Spain rows/columns from the remote Parquet; too big for Lambda); front end calls the AWS API.
+- Start C7 Ingredient BERT training as a **SageMaker training job** (CPU, so keep the model small).
+- ☁️ **Cloud:** Open Food Facts refresh as a **scheduled Fargate task** (DuckDB reads only the Spain rows/columns from the remote Parquet; too big for Lambda); first **SageMaker training job** (linker C1 on CPU) writing the model to S3.
 - 🚦 **Milestone:** Tier 1 works end to end, **locally and on AWS**. Internal demo.
 
 ### Week 5 — Copilot
 - C9 optimizer v0 + Copilot UI.
 - C8 flavor embeddings v0, C4 shock detector v0.
 - C7 evaluation; build the graph for C3.
-- ☁️ **Cloud:** **Step Functions batch scoring pipeline**: ingest → ingredients → linker inference → exposure → price impact → results in S3/Athena (the "live radar"); agent on **Bedrock**; model files in S3.
+- ☁️ **Cloud:** **Step Functions batch scoring pipeline**: ingest → ingredients → linker inference → exposure → price impact → results in S3/Athena (the "live radar"), steps run **one at a time** (10-concurrent-Lambda limit); agent Lambda calls the external LLM; climate/disaster ingestion for C4.
 
 ### Week 6 — Integration + freeze
 - All models exposed as agent tools.
 - C9 uses C7 (plausibility) + C8 (flavor similarity).
 - C3 GNN v0.
 - Final `docs/RESULTS.md` (every model: metric + baseline).
-- ☁️ **Cloud:** CloudWatch logs, alarms and a dashboard; IAM least-privilege review; cost report (actual spend vs budget); one-command deploy and teardown (`cdk deploy` / `cdk destroy`).
+- ☁️ **Cloud:** CloudWatch logs, alarms and a dashboard; cost report (lab budget spent vs credit); one-command deploy and teardown (`cdk deploy` / `cdk destroy`); a fresh deploy into a second teammate's lab to prove it is reproducible.
 - 🚦 **Code freeze end of Week 6.**
 
 ### Week 7 — Demo
@@ -150,10 +154,15 @@ Each person takes **one GitHub Issue per week, sized to ~2 h** with Claude Code.
 | Integration chaos | Every model is an API endpoint from its v0 |
 | LLM API cost | Free tier in dev, cache agent responses, cap calls |
 | Cloud becomes an afterthought | Cloud track every week from Week 2; Tier 1 milestone requires AWS too |
-| Bedrock model access delayed | Request in Week 2; free-tier LLM behind the same interface as fallback |
+| No Bedrock in Learner Lab | External free-tier LLM behind one small interface, key in Secrets Manager; documented as a limitation |
+| `cdk bootstrap` fails (cannot create IAM roles) | Bootstrap-free CDK synthesizer, images pushed to ECR by script, `LabRole` everywhere; fallback: deploy the synthesized CloudFormation template directly |
+| Lambda limit: 10 concurrent executions for the whole account | Pipeline steps run sequentially (no parallel fan-out); light front end; checked before the demo |
+| Exceeding a Learner Lab limit deactivates the account | Only listed services and instance types; no EC2; everything as code so it can be redeployed |
+| SageMaker is CPU-only | Small models (MiniLM linker, tiny Ingredient BERT); spot-free short jobs |
+| Lab credentials expire every session (~4 h) | Deploy from a laptop with fresh credentials from "AWS Details" (no CI deploys) |
 | Lambda package limits (250 MB zip) | Container images (up to 10 GB) for anything with ML libraries; keep models small |
 | OFF dump too big for Lambda (7.9 GB, 15 min limit) | Scheduled Fargate task reading only needed rows/columns remotely |
-| Surprise AWS bill | Budget alerts on day one, pay-per-use only, `cdk destroy` after demos |
+| Running out of lab credit (account disabled, everything lost) | Pay-per-use only; check the lab budget each session (it lags 8–12 h); `cdk destroy` after demos; infra and data reproducible from the repo |
 
 ## Cloud architecture (AWS)
 
@@ -164,11 +173,25 @@ Each person takes **one GitHub Issue per week, sized to ~2 h** with Claude Code.
 | Small ingestion (World Bank, Eurostat) | `python data/*.py` | **Lambda** (container) on **EventBridge Scheduler**, monthly |
 | Product refresh (Open Food Facts) | `python data/off_spain.py` | **ECS Fargate** scheduled task, weekly |
 | Scoring pipeline | Scripts in sequence | **Step Functions**: ingest → ingredients → linker → exposure → price impact |
-| Models | Trained on Kaggle/Colab | Training stays outside AWS (free GPUs); **model files in S3**, inference on AWS |
+| Models | Trained locally / Kaggle (experiments) | **SageMaker training jobs** (CPU) → model files in S3 → inference in Lambda / pipeline |
 | API | FastAPI in Docker | Same image on **Lambda + function URL** (AWS Lambda Web Adapter) |
-| Agent LLM | Gemini/Groq free tier | **Amazon Bedrock** |
-| Front end | Next.js on Vercel | Vercel (Amplify Hosting if time allows) |
-| Ops & security | — | **IAM** role per component, **CloudWatch** logs/alarms/dashboard, **AWS Budgets** |
-| Infrastructure | — | **AWS CDK (Python)**: `cdk deploy` / `cdk destroy` |
+| Agent LLM | Gemini/Groq free tier | Same external LLM, called from the agent **Lambda**; key in **Secrets Manager** (no Bedrock in Learner Lab) |
+| Front end | `npm run dev` | Next.js standalone build in a **Lambda container + function URL** (AWS Lambda Web Adapter) |
+| Ops & security | — | **`LabRole`** for every service (no custom roles in Learner Lab), **CloudWatch** logs/alarms/dashboard, **SNS** email alerts, **Secrets Manager** |
+| Infrastructure | — | **AWS CDK (Python), bootstrap-free**: `cdk deploy` / `cdk destroy` |
 
-**Budget:** AWS Budget alerts at $10 / $25 / $40 before creating anything; pay-per-use services only (nothing idle-billed); training outside AWS; tear down after demos.
+**Budget:** Learner Lab credit is a hard cap (AWS Budgets itself is not available to us): pay-per-use only, short CPU training jobs, check the lab budget every session, tear down after demos.
+
+### Learner Lab constraints (from the lab README, 2025-06-24)
+
+| Constraint | What we do |
+|---|---|
+| Regions `us-east-1` / `us-west-2` only | Everything in **us-east-1** |
+| No IAM users/roles; pre-created **`LabRole`** | Every Lambda, Fargate task, Step Functions state machine, SageMaker job and EventBridge rule uses `LabRole` |
+| ECR: console user can push, `LabRole` read-only | Push images from a laptop / CloudShell; Lambdas pull them |
+| Lambda: **max 10 concurrent executions** (account-wide) | Sequential pipeline; small number of functions |
+| SageMaker: ml.t3 / m5 / c5 only (no GPU); max 2 notebooks / 2 apps | CPU training jobs; small models |
+| Not available: **Bedrock, Amplify, CloudFront, AWS Budgets** | External LLM; front end on Lambda; function URLs (HTTPS) instead of CloudFront; lab budget panel |
+| One account per student; resources persist between sessions; credentials expire per session | One **demo account**; anyone can deploy a copy into their own lab from `infra/` |
+| Exceeding a limit may deactivate the account and delete everything | Stay inside the table above; everything reproducible from the repo |
+
