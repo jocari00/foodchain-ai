@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""FoodChain AI on AWS (AWS Academy Learner Lab). Synth: `npx aws-cdk@2 synth` (no credentials needed).
+
+Learner Lab forbids creating IAM roles, and `cdk bootstrap` creates several, so the stacks use the
+BootstraplessSynthesizer: `cdk deploy` sends the template with your lab credentials directly.
+Consequence: stacks cannot use CDK "assets" (local files/Docker builds); container images are pushed
+to ECR by script and referenced by URI. Deploy steps: infra/README.md.
+"""
+
+import os
+
+import aws_cdk as cdk
+
+from stacks.data_stack import DataStack
+
+app = cdk.App()
+
+DataStack(
+    app,
+    "FoodChainData",
+    synthesizer=cdk.BootstraplessSynthesizer(),
+    # Learner Lab allows us-east-1 / us-west-2 only; we use us-east-1.
+    env=cdk.Environment(account=os.getenv("CDK_DEFAULT_ACCOUNT"), region=os.getenv("CDK_DEFAULT_REGION", "us-east-1")),
+    description="FoodChain AI: S3 data lake (Learner Lab: LabRole, no custom IAM)",
+)
+cdk.Tags.of(app).add("project", "foodchain-ai")
+
+app.synth()
