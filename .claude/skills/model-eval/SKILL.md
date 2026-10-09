@@ -38,4 +38,4 @@ Append one row per final model to `docs/RESULTS.md`:
 Keep notes honest (data limits, leakage risks). This table goes straight into the demo slides.
 
 ## Training location
-Heavy training (fine-tuning transformers) runs on Kaggle/Colab. Save the final model to `${MODELS_DIR}/<model-name>/` with a short `README.md` (what it is, metric, how to load).
+Final models are trained on AWS as **SageMaker training jobs** (Learner Lab: CPU only, ml.m5 / ml.c5, role `LabRole`), reading data from and writing the model to S3. Kaggle/Colab only for quick experiments. Keep models small enough for CPU. Save the final model to `${MODELS_DIR}/<model-name>/` (`s3://…/models/<model-name>/`) with a short `README.md` (what it is, metric, how to load).
