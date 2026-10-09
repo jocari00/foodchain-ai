@@ -1,66 +1,69 @@
 # FoodChain AI — AWS infrastructure (CDK, Python) for AWS Academy Learner Lab
 
-Everything on AWS is defined here. `cdk deploy` builds it, `teardown.sh` removes it (including the data,
-which the scripts in `data/` can rebuild). Plan and constraints: `docs/PLAN.md` → "Cloud architecture"
-and "Learner Lab constraints".
+Everything on AWS is defined here: `cdk deploy` builds it, `teardown.sh` removes it (including the data, which
+the scripts in `data/` can rebuild). Plan and constraints: `docs/PLAN.md` → "Cloud architecture" and
+"Learner Lab constraints".
 
 ## Learner Lab rules this code follows
 - **No IAM roles or policies are created.** Every service uses the pre-created `LabRole`.
 - **No `cdk bootstrap`** (it creates IAM roles): stacks use `BootstraplessSynthesizer`, so they can't use CDK
-  assets. Container images are pushed to ECR by script and referenced by URI.
-- **No custom resources** (they need their own role) and **no AWS Budgets** (not available).
-- Region **us-east-1**.
+  assets. Container images are built and pushed to ECR by `push_images.sh` and referenced by tag.
+- **No custom resources** (they need their own role) and **no AWS Budgets** (not available). Region **us-east-1**.
 
-## What exists so far
+## Stacks
 
 | Stack | Resources |
 |---|---|
-| `FoodChainData` | S3 data lake: private, encrypted, SSL only; `raw/` expires after 90 days; prefixes `raw/ clean/ features/ models/`. Outputs: `BucketName`, `LabRoleArn` |
-
-Next stacks (cloud track in the plan): API and front-end Lambdas, price-ingestion Lambdas, Fargate refresh,
-Step Functions, SageMaker training jobs.
+| `FoodChainData` | S3 data lake: private, encrypted, SSL only; `raw/` expires after 90 days; prefixes `raw/ clean/ features/ models/`. Outputs `BucketName`, `LabRoleArn` |
+| `FoodChainApp` | **API** (`api/Dockerfile`, 2 GB) and **web front end** (`web/Dockerfile`, 1 GB) as Lambda container images, each with a public **function URL**. Outputs `ApiUrl`, `WebUrl` |
 
 ## Check it without an AWS account
 
 ```bash
 pip install -r infra/requirements.txt
 cd infra
-python -m pytest -q tests      # template checks, including "no IAM / no custom resources / no bootstrap"
-npx aws-cdk@2 synth            # writes CloudFormation to infra/cdk.out (gitignored)
+python -m pytest -q tests      # template checks, incl. "no IAM / no custom resources / no bootstrap"
+npx aws-cdk@2 synth            # CloudFormation in infra/cdk.out (gitignored)
 ```
 
-## Deploy (demo account owner)
-
-1. Learner Lab → **Start Lab** → **AWS Details** → **AWS CLI: Show** → copy the three lines into
-   `~/.aws/credentials` under `[default]` (they expire when the session ends; repeat each session).
-2. Deploy:
+Run the containers locally exactly as on Lambda (read-only filesystem, only `/tmp` writable):
 
 ```bash
-cd infra
-export CDK_DEFAULT_REGION=us-east-1
-npx aws-cdk@2 deploy FoodChainData          # no bootstrap needed; prints BucketName and LabRoleArn
+docker build -f api/Dockerfile -t foodchain-api . && docker build -t foodchain-web web
+docker network create fcnet
+docker run -d --name fc-api --network fcnet --read-only --tmpfs /tmp -v "$PWD/data:/data:ro" \
+  -v "$PWD/models:/models:ro" -e DATA_DIR=/data -e MODELS_DIR=/models foodchain-api
+docker run -d --name fc-web --network fcnet --read-only --tmpfs /tmp -p 8080:8080 -e API_URL=http://fc-api:8080/ foodchain-web
+# open http://localhost:8080
 ```
 
-If `cdk deploy` complains about bootstrapping, deploy the synthesized template directly (same result):
+## Deploy (demo account owner; ~15 min the first time)
 
-```bash
-npx aws-cdk@2 synth
-aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json
-```
+0. Build the data and the model locally (`python data/off_spain.py`, `ingredients.py`, `exposure.py`,
+   `hicp.py`, `commodity_prices.py`, `python models/passthrough/train.py`).
+1. Learner Lab → **Start Lab** → **AWS Details** → **AWS CLI: Show** → copy into `~/.aws/credentials`
+   (`[default]`). They expire when the session ends.
+2. Data lake, then the data:
+   ```bash
+   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 deploy FoodChainData && cd ..
+   bash infra/upload_data.sh
+   ```
+   If `cdk deploy` complains about bootstrapping: `npx aws-cdk@2 synth` then
+   `aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json`.
+3. Images, then the app (the push script prints the exact deploy command with the image tag):
+   ```bash
+   bash infra/push_images.sh
+   cd infra && npx aws-cdk@2 deploy FoodChainApp -c image_tag=<tag printed above>
+   ```
+4. Open the `WebUrl` output. The first request after idle is slow (cold start: the API loads its tables).
 
-3. Point the data scripts at the bucket and upload the tables:
-
-```bash
-DATA_DIR=s3://<BucketName> python data/hicp.py
-DATA_DIR=s3://<BucketName> python data/commodity_prices.py
-aws s3 cp data/clean/ s3://<BucketName>/clean/ --recursive --exclude "*" --include "*.parquet"
-```
+Redeploy after code changes: repeat step 3 (new commit → new tag). After data changes: repeat `upload_data.sh`.
 
 ## Tear down (after a demo, or if credit runs low)
 
 ```bash
-cd infra && bash teardown.sh      # empties the bucket, then destroys the stack
+bash infra/teardown.sh      # empties the bucket, destroys both stacks, deletes the ECR repositories
 ```
 
-Check the remaining credit in the Learner Lab panel each session: it lags 8–12 h, and running out
-disables the account and deletes everything.
+Check the remaining credit in the Learner Lab panel each session: it lags 8–12 h, and running out disables the
+account and deletes everything. Lambda is limited to **10 concurrent executions** for the whole account.

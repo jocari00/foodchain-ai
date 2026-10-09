@@ -11,17 +11,31 @@ import os
 
 import aws_cdk as cdk
 
+from stacks.app_stack import AppStack
 from stacks.data_stack import DataStack
 
 app = cdk.App()
 
-DataStack(
+# Learner Lab allows us-east-1 / us-west-2 only; we use us-east-1.
+env = cdk.Environment(account=os.getenv("CDK_DEFAULT_ACCOUNT"), region=os.getenv("CDK_DEFAULT_REGION", "us-east-1"))
+
+data = DataStack(
     app,
     "FoodChainData",
     synthesizer=cdk.BootstraplessSynthesizer(),
-    # Learner Lab allows us-east-1 / us-west-2 only; we use us-east-1.
-    env=cdk.Environment(account=os.getenv("CDK_DEFAULT_ACCOUNT"), region=os.getenv("CDK_DEFAULT_REGION", "us-east-1")),
+    env=env,
     description="FoodChain AI: S3 data lake (Learner Lab: LabRole, no custom IAM)",
+)
+
+# Images are pushed by infra/push_images.sh, which prints the tag to deploy (the git commit).
+AppStack(
+    app,
+    "FoodChainApp",
+    bucket=data.bucket,
+    image_tag=app.node.try_get_context("image_tag") or "latest",
+    synthesizer=cdk.BootstraplessSynthesizer(),
+    env=env,
+    description="FoodChain AI: API + web front end on Lambda (container images, function URLs)",
 )
 cdk.Tags.of(app).add("project", "foodchain-ai")
 
