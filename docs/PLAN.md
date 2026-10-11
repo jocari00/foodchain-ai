@@ -28,6 +28,7 @@ Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/we
 
 - **FoodChain Radar:** "cocoa +40%" → exposed products → estimated shelf-price impact → early warning from climate signals in producing regions.
 - **Reformulation Copilot:** suggests reformulations that keep ingredient function and flavor, improve Nutri-Score, and cut cost and commodity risk.
+- **Substitute finder (consumer side):** on each product, "less-exposed alternatives": same category, similar nutrition, lower commodity exposure.
 - **LLM agent:** calls all models as tools and explains the results.
 
 **Commodities in scope (Week 1 gate):** cocoa (lead demo), coffee, sugar, wheat, sunflower oil, all five, defined in `data/taxonomy/commodities.yaml`. Coverage and price-index quality per commodity in `docs/DATA_REPORT.md`; sunflower oil uses a derived retail index (approximate).
@@ -35,7 +36,7 @@ Budget: 6 people × 2 h/week × 7 weeks = **~84 person-hours** (12 team-hours/we
 
 ## Components
 
-Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth.
+Tier 1 = core loop (must always work). Tier 2 = Copilot and substitute finder. Tier 3 = research depth.
 
 | # | Component | Tier | v0 + metric | Owner |
 |---|---|---|---|---|
@@ -49,6 +50,7 @@ Tier 1 = core loop (must always work). Tier 2 = Copilot. Tier 3 = research depth
 | 7 | Ingredient BERT | T3 | Small MLM trained from scratch on OFF ingredient lists. Masked-token accuracy vs frequency baseline; later a plausibility score for C9 | Models |
 | 3 | Knowledge graph + GNN | T3 | Link prediction for missing ingredient → commodity links. AUC vs embedding-similarity baseline | Models |
 | 4 | Supply-shock detector | T3 | Climate anomalies in producing regions → bad-harvest probability (FAOSTAT). AUC vs climatology baseline; cocoa (Côte d'Ivoire, Ghana) first | Data |
+| S | Substitute finder | T2 | Same category, similar nutrition, lower exposure: product embeddings (nutrition + ingredients) + ranking. Precision@5 on a small hand-checked set vs "same category, random" and "same category, closest nutrition" baselines | Coders + Data |
 
 ## Team
 
@@ -126,6 +128,7 @@ Each person takes **one GitHub Issue per week, sized to ~2 h** with Claude Code.
 ### Week 5 — Copilot
 - C9 optimizer v0 + Copilot UI.
 - C8 flavor embeddings v0, C4 shock detector v0.
+- Substitute finder v0 on the product page (+ agent tool).
 - C7 evaluation; build the graph for C3.
 - ☁️ **Cloud:** **Step Functions batch scoring pipeline**: ingest → ingredients → linker inference → exposure → price impact → results in S3/Athena (the "live radar"), steps run **one at a time** (10-concurrent-Lambda limit); agent Lambda calls the external LLM; climate/disaster ingestion for C4.
 
