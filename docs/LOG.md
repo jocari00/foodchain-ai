@@ -1,0 +1,92 @@
+# Log — what we believe, and why we chose it
+
+One entry per belief tested or decision taken, oldest first. Add yours at the bottom: date, what you believed
+or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/RESULTS.md` and the linked PRs.
+
+---
+
+### 30 Sep — Session 1: five ideas, two selected
+- **Ideas:** label photo → structured data; canteen menu footprint; Eco-Score gap filler; lower-impact swap finder;
+  FoodChain AI (commodity-shock radar).
+- **Decision:** FoodChain AI (strongest uniqueness and a clear business question) + Eco-Score gap filler (cleanest
+  ground truth). They share the product table and the ingredient parser.
+- **Why not the others:** label photo needs OCR nobody has done; canteen menu has no dataset or ground truth; swap
+  finder folded into FoodChain AI's substitutes.
+
+### 30 Sep — Challenges from Groups 8 and 5 → our commitments
+- **"Where does the AI add value over share × price × factor?"** → we build the rule (baseline) **before** any model,
+  and change direction if the model doesn't beat it.
+- **"No product-level Spanish price history."** → pass-through at **category** level with public price indices.
+- **"Energy, wages and margins also move."** → controls + backtest on the 2024–25 cocoa shock as the main test.
+- **"The agent is decoration."** → models are evaluated without the agent; the agent only calls tools.
+
+### 3 Oct — Scope: one loop vs all 10 components
+- **Belief:** 6 people × 2 h/week × 7 weeks ≈ 84 person-hours is tight.
+- **Decision:** keep all 10 AI components, but every model first ships a v0 (≤ 4 person-hours) with a baseline and
+  a metric; "cut depth, not breadth"; the core loop (Tier 1) must always work.
+- **Why:** the project is graded in two courses; Claude Code writes the boilerplate so people spend time on data,
+  decisions and evaluation.
+
+### 4 Oct — Data reality check (Open Food Facts, Spain)
+- **Found:** 358,677 products sold in Spain, but only **52,604 (14.7%) list ingredients**; 27,787 declare at least one
+  percentage. Among those 52,604: 95% have a category, 94% nutrition.
+- **Decision:** work on the 52,604; the 85% without ingredients are barcode-only entries, not a data bug (checked).
+- **Why:** 52k well-described products are enough for every model.
+
+### 4 Oct — Price data exists and overlaps
+- **Found:** World Bank prices (1960 → now) and Spanish retail indices overlap for **141 months** (Dec 2014 → Aug 2026).
+  Cocoa +145% in 2024 → Spanish chocolate +20% (2024) and +13% (2025). Eurostat switched classification in 2026:
+  the old dataset stops in Dec 2025, so we use `prc_hicp_minr`.
+- **Decision:** category-level pass-through is feasible for all five commodities.
+
+### 6 Oct — Keep all five commodities
+- **Found:** coffee has only 748 products; sunflower oil has no retail index of its own (Spanish "vegetable oils" is
+  ~85% olive oil).
+- **Decision:** keep all five. Sunflower oil gets a **derived index** (vegetable oils minus olive oil, using Eurostat
+  weights). Checked: it shows the +97% Ukraine-war spike of April 2022, which plain vegetable oils don't.
+
+### 6 Oct — Open Food Facts' own tags are not enough
+- **Found:** OFF tags Catalan "farina de blat" (wheat flour) as corn flour, misses gluten and spelt as wheat, and
+  mixes up "girasol" (oil vs seeds vs lecithin).
+- **Decision:** our own ingredient → commodity linker (C1) is justified; the keyword rules are its **baseline**.
+
+### 6 Oct — Declared percentages are relative to the parent
+- **Found:** for sub-ingredients the label % is relative to the parent ("chocolate 20% (cocoa 70%)" = 14% of the
+  product, not 70%).
+- **Decision:** exposure uses OFF's estimate (share of the whole product); declared % only validates it.
+
+### 7–9 Oct — Cloud course: everything on AWS Learner Lab
+- **Found:** Learner Lab forbids creating IAM roles, has no Bedrock, Amplify or CloudFront, and allows only 10
+  Lambdas at once.
+- **Decision:** front end and API as Lambda containers; one shared `LabRole`; infrastructure as code without
+  bootstrap; the agent uses an external free-tier LLM.
+
+### 9 Oct — Exposure baseline works
+- **Found:** median cocoa exposure: dark chocolate 66%, milk chocolate 22%, chocolate biscuits 9%, cocoa-hazelnut
+  spreads 7%: plausible against real recipes.
+- **Decision:** keyword-baseline exposure is good enough for the core loop until C1 beats it.
+
+### 9 Oct — Price model v0 is weak (honest result)
+- **Found:** it beats simple baselines only for cocoa and coffee, and only slightly. It underestimates big shocks:
+  predicted +8% for Spanish chocolate from Dec 2023 to Aug 2026, where reality was +32%, because 2015–2023 had no shock like 2024.
+- **Decision:** scenarios only use models that beat every baseline on held-out data (cocoa, coffee). We don't tune
+  on the test period. v1 ideas: pool all EU countries for more data, longer lags.
+
+### 9 Oct — Harvest data: yield is unusable
+- **Found:** FAOSTAT back-computes area from an assumed yield (Ghana's yield rises every year while production
+  halves). NASA POWER rainfall may drift around 2010.
+- **Decision:** a bad harvest = production more than 10% below its 5-year average. Cross-check rainfall with CHIRPS
+  before relying on it.
+
+### 11 Oct — Add a consumer-side substitute finder
+- **Decision:** "less-exposed alternatives" on every product page (same category, similar nutrition, lower exposure).
+- **Why:** gives the product a consumer side next to the manufacturer-side reformulation copilot.
+
+---
+
+## Beliefs we still have to test
+| Belief | How we test it | If false |
+|---|---|---|
+| Our linker beats keyword matching | F1 on 300 hand-labelled ingredients (issue #6) | Keep the keyword rules |
+| Pass-through can be learned at category level | v1 with EU-wide data, 2024 cocoa backtest | Show exposure only, with the historical episode as reference |
+| Users act on a predicted range | Show the demo to retail buyers / classmates | Present it as an exposure map, not a forecast |
