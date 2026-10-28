@@ -91,6 +91,8 @@ def main():
     parser.add_argument("--n", type=int, default=4000, help="most frequent texts to label")
     parser.add_argument("--batch", type=int, default=50)
     args = parser.parse_args()
+    # Free tiers limit tokens per minute: wait for the provider's Retry-After instead of skipping batches.
+    llm.RETRIES, llm.MAX_WAIT_S = 8, 60
     if not TEST_SHEET.exists():
         sys.exit(f"{TEST_SHEET} is missing: run models/linker/sample_test_set.py first (test texts are excluded).")
     test_texts = pd.read_csv(TEST_SHEET).text.tolist()
