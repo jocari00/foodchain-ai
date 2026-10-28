@@ -3,6 +3,6 @@ fastapi>=0.115
 uvicorn>=0.32
 python-dotenv>=1.0
 pyyaml>=6.0
-duckdb>=1.1
+duckdb>=1.1,<2  # 2.0 removed the `->` lambda syntax and relation.fetchone(), which our code uses
 numpy>=1.26
 pandas>=2.2
