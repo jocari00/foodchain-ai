@@ -17,6 +17,8 @@ person, to measure agreement (models/linker/agreement.py).
 How to label (`commodity` column): one id from data/taxonomy/commodities.yaml (cocoa, coffee, sugar, wheat,
 sunflower_oil) or `none`. Label from the TEXT, not the OFF id. Follow the YAML rules (derived ingredients map to
 their source; flavourings, additives and allergen statements are `none`; unspecified "aceite vegetal" is `none`).
+Some texts are several ingredients OFF failed to split ("sal azúcar aroma natural") or label noise: label the
+in-scope commodity if exactly one appears, otherwise `none`, and write "multi" or "noise" in `notes`.
 Never use these rows for training.
 
 Run from the repo root: python models/linker/sample_test_set.py
@@ -28,6 +30,7 @@ import sys
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 import yaml
 from dotenv import load_dotenv
@@ -42,6 +45,14 @@ PARTS = Path(__file__).resolve().parent / "test_sample_parts.csv"
 
 SEED = 6
 N_EVERYDAY, N_PER_COMMODITY, N_HARD, N_DOUBLE = 150, 25, 25, 50
+
+
+def weighted_sample(df: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
+    """n rows without replacement, probability proportional to n_products (Efraimidis-Spirakis: top n of u^(1/w)).
+    pandas refuses this when a few very common texts dominate the weights."""
+    u = np.random.default_rng(seed).random(len(df))
+    keys = u ** (1.0 / df.n_products.clip(lower=1).to_numpy())
+    return df.iloc[np.argsort(-keys)[:n]]
 
 
 def hard_cases(taxonomy: dict) -> list[str]:
@@ -69,11 +80,11 @@ def main():
 
     for c in taxonomy["commodities"]:
         keywords = re.compile("|".join(f"(?:{p})" for p in c["match"]["text"]), re.IGNORECASE)
-        pool = df[df.text.str.contains(keywords) & ~df.text.isin(pd.concat(picked).text)]
+        pool = df[df.text.map(lambda t: bool(keywords.search(t))) & ~df.text.isin(pd.concat(picked).text)]
         picked.append(pool.sample(min(N_PER_COMMODITY, len(pool)), random_state=SEED).assign(part=f"keyword:{c['id']}"))
 
     rest = df[~df.text.isin(pd.concat(picked).text)]
-    picked.append(rest.sample(N_EVERYDAY, weights="n_products", random_state=SEED).assign(part="everyday"))
+    picked.append(weighted_sample(rest, N_EVERYDAY, SEED).assign(part="everyday"))
 
     sample = pd.concat(picked).sample(frac=1, random_state=SEED).reset_index(drop=True)  # shuffle: blind
     sample["double_label"] = 0
