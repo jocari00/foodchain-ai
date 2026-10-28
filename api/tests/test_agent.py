@@ -1,0 +1,131 @@
+"""Agent (C10) control logic with a scripted fake LLM: no network, no API key.
+
+Uses the fixture data of the scenario tests (chocolates, a biscuit, bread; reliable cocoa model).
+"""
+
+import json
+
+import pytest
+
+from api import config
+from api.agent import agent, llm, tools
+from test_scenario import CATEGORY_IMPACT, client  # noqa: F401  (fixture)
+
+
+def tool_call(name, args, id="c1"):
+    arguments = args if isinstance(args, str) else json.dumps(args)
+    return {"id": id, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+@pytest.fixture()
+def fake_llm(monkeypatch):
+    """Replace llm.chat with a script of replies; records the messages it was sent."""
+    calls = []
+
+    def install(*replies):
+        script = list(replies)
+
+        def chat(messages, tools=None):
+            calls.append({"messages": [dict(m) for m in messages], "tools": tools})
+            return script.pop(0)
+
+        monkeypatch.setattr(llm, "chat", chat)
+        return calls
+
+    return install
+
+
+def answer(text):
+    return {"content": text, "tool_calls": []}
+
+
+def test_scenario_question_calls_the_tool_and_returns_the_trace(client, fake_llm):
+    calls = fake_llm(
+        {"content": None, "tool_calls": [tool_call("run_scenario", {"commodity": "cocoa", "shock_pct": 40})]},
+        answer("Chocolate prices would rise about 3.4%."),
+    )
+    r = client.post("/agent/chat", json={"message": "What if cocoa rises 40%?"}).json()
+    assert r["answer"] == "Chocolate prices would rise about 3.4%."
+    assert r["stopped"] == "answered" and r["steps"] == 2
+    [call] = r["tool_calls"]
+    assert call["tool"] == "run_scenario" and call["ok"]
+    assert call["result"]["category_price_change_pct"] == pytest.approx(CATEGORY_IMPACT, abs=0.01)
+    assert [p["code"] for p in call["result"]["most_exposed"]] == ["bar", "milk", "bisc"]
+    # The tool result is sent back to the LLM, linked to its call id.
+    tool_msg = calls[1]["messages"][-1]
+    assert tool_msg["role"] == "tool" and tool_msg["tool_call_id"] == "c1"
+    assert "category_price_change_pct" in tool_msg["content"]
+
+
+def test_tool_errors_are_returned_to_the_llm_not_raised(client, fake_llm):
+    calls = fake_llm(
+        {"content": None, "tool_calls": [
+            tool_call("run_scenario", {"commodity": "palm_oil", "shock_pct": 40}, "a"),
+            tool_call("get_weather", {}, "b"),
+            tool_call("get_product", "{not json", "c"),
+            tool_call("run_scenario", {"commodity": "cocoa", "shock_pct": 9000}, "d"),
+        ]},
+        answer("Palm oil is not covered yet."),
+    )
+    r = client.post("/agent/chat", json={"message": "palm oil +20%?"}).json()
+    assert [c["ok"] for c in r["tool_calls"]] == [False, False, False, False]
+    errors = [c["result"]["error"] for c in r["tool_calls"]]
+    assert "not in scope" in errors[0]
+    assert "Unknown tool" in errors[1]
+    assert "not valid JSON" in errors[2]
+    assert "between -90 and 500" in errors[3]
+    assert len([m for m in calls[1]["messages"] if m["role"] == "tool"]) == 4
+
+
+def test_step_limit_forces_a_final_answer_without_tools(client, fake_llm):
+    loop = {"content": None, "tool_calls": [tool_call("list_commodities", {})]}
+    calls = fake_llm(*[loop] * agent.MAX_STEPS, answer("Here is what I found."))
+    r = client.post("/agent/chat", json={"message": "keep going"}).json()
+    assert r["stopped"] == "step_limit"
+    assert r["answer"] == "Here is what I found."
+    assert len(r["tool_calls"]) == agent.MAX_STEPS
+    assert calls[-1]["tools"] is None  # the last call cannot ask for more tools
+
+
+def test_history_is_kept_and_trimmed(client, fake_llm):
+    calls = fake_llm(answer("ok"))
+    history = [{"role": "user", "content": f"turn {i}"} for i in range(15)]
+    client.post("/agent/chat", json={"message": "and now?", "history": history})
+    sent = calls[0]["messages"]
+    assert sent[0]["role"] == "system"
+    assert [m["content"] for m in sent[1:-1]] == [f"turn {i}" for i in range(5, 15)]
+    assert sent[-1]["content"] == "and now?"
+
+
+def test_llm_unavailable_is_a_502(client, monkeypatch):
+    monkeypatch.setattr(config, "LLM_API_KEY", "")
+    r = client.post("/agent/chat", json={"message": "hi"})
+    assert r.status_code == 502
+    assert "LLM_API_KEY" in r.json()["detail"]
+
+
+def test_get_product_tool_includes_exposure(client):
+    result = tools.call("get_product", {"code": "bisc"})
+    assert result["name"] == "Biscuit"
+    assert {e["commodity"]: e["exposure_pct"] for e in result["commodity_exposure"]} == {"wheat": 50.0, "cocoa": 10.0}
+    assert tools.call("get_product", {"code": "bread"})["commodity_exposure"] == [{
+        "commodity": "wheat", "exposure_pct": 70.0, "share_backed_by_declared_pct": 0.0}]
+    assert "error" in tools.call("get_product", {"code": "nope"})
+
+
+def test_unreliable_model_gives_no_price_in_the_tool(client):
+    result = tools.call("run_scenario", {"commodity": "wheat", "shock_pct": 40})
+    assert result["price_model_reliable"] is False
+    assert result["category_price_change_pct"] is None
+    assert all(p["estimated_price_change_pct"] is None for p in result["most_exposed"])
+
+
+def test_llm_responses_are_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "LLM_API_KEY", "test-key")
+    monkeypatch.setattr(config, "LLM_CACHE_DIR", str(tmp_path))
+    posts = []
+    monkeypatch.setattr(llm, "_post", lambda body: posts.append(body) or {"content": "hi", "reasoning": "x"})
+    first = llm.chat([{"role": "user", "content": "hello"}])
+    second = llm.chat([{"role": "user", "content": "hello"}])
+    assert first == second == {"content": "hi", "tool_calls": []}  # extra fields dropped
+    assert len(posts) == 1

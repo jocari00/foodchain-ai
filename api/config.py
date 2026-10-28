@@ -14,3 +14,11 @@ MODELS_DIR = os.getenv("MODELS_DIR", "./models")
 
 # Comma-separated list of front-end origins allowed to call the API.
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+
+# LLM for the agent (C10): an OpenAI-compatible chat API. `groq` or `gemini` (free tiers).
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "")  # empty = the provider's default (api/agent/llm.py)
+# Identical requests are answered from disk, so reruns (evaluation, demos) cost nothing.
+# Empty = no cache. On Lambda only /tmp is writable.
+LLM_CACHE_DIR = os.getenv("LLM_CACHE_DIR", ".cache/llm")

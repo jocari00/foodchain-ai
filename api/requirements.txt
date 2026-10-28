@@ -6,3 +6,4 @@ pyyaml>=6.0
 duckdb>=1.1,<2  # 2.0 removed the `->` lambda syntax and relation.fetchone(), which our code uses
 numpy>=1.26
 pandas>=2.2
+httpx>=0.28  # LLM calls (api/agent/llm.py)
