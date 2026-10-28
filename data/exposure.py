@@ -1,0 +1,167 @@
+"""Commodity exposure per product: what % of each product comes from cocoa, sugar, wheat, ...
+
+Input:  ${DATA_DIR}/clean/ingredients.parquet   (data/ingredients.py)
+        ${DATA_DIR}/clean/off_spain.parquet     (names/categories, for the report only)
+Output: ${DATA_DIR}/features/exposure.parquet               one row per (product, commodity) with exposure > 0
+        ${DATA_DIR}/features/ingredient_commodity.parquet   the ingredient → commodity links used
+        "Exposure" section of docs/DATA_REPORT.md
+
+Linking uses the keyword baseline in data/commodity_rules.py (the linker C1 will replace it).
+
+Exposure (commodity-mapping skill), without double counting:
+- Each ingredient row's `percent_estimate` is a share of the whole product (OFF), at every depth.
+- Sum the linked **leaf** rows (no sub-ingredients).
+- A parent linked to a commodity with **no** descendant linked to that commodity counts itself
+  ("chocolate" listed without sub-ingredients = cocoa). If its children are listed, they count instead.
+- Divide by the product's total leaf estimate, so exposure is in [0, 100] even when OFF's estimates
+  don't sum to exactly 100.
+
+Run from the repo root: python data/exposure.py
+"""
+
+import pandas as pd
+
+import storage
+from commodity_rules import commodity_ids, link
+from report_utils import write_section
+
+INGREDIENTS = storage.path("clean", "ingredients.parquet")
+PRODUCTS = storage.path("clean", "off_spain.parquet")
+OUT = storage.path("features", "exposure.parquet")
+OUT_LINKS = storage.path("features", "ingredient_commodity.parquet")
+
+MAX_DEPTH = 6  # OFF nesting is at most 4-5 levels deep
+
+
+def link_rows(rows: pd.DataFrame) -> pd.Series:
+    """Commodity per row, computed once per distinct (text, id) pair."""
+    pairs = rows[["text_norm", "ingredient_id"]].drop_duplicates()
+    pairs["commodity"] = [link(t, i) for t, i in zip(pairs["text_norm"], pairs["ingredient_id"])]
+    return rows.merge(pairs, on=["text_norm", "ingredient_id"], how="left")["commodity"]
+
+
+def compute_exposure(rows: pd.DataFrame) -> pd.DataFrame:
+    """rows: one per ingredient (code, idx, parent_idx, has_children, percent_estimate, is_declared, commodity).
+
+    Returns one row per (code, commodity) with exposure_pct > 0 and declared_share.
+    """
+    rows = rows.copy()
+    rows["percent_estimate"] = rows["percent_estimate"].fillna(0.0).clip(lower=0)
+
+    # Which commodities appear among each row's descendants? Walk every linked row up through its ancestors.
+    parent_of = rows[["code", "idx", "parent_idx"]].rename(columns={"idx": "ancestor", "parent_idx": "next"})
+    level = rows.loc[rows["commodity"].notna() & rows["parent_idx"].notna(), ["code", "parent_idx", "commodity"]]
+    level = level.rename(columns={"parent_idx": "ancestor"}).astype({"ancestor": "int64"})
+    found = []
+    for _ in range(MAX_DEPTH):
+        if level.empty:
+            break
+        found.append(level)
+        level = level.merge(parent_of, on=["code", "ancestor"])[["code", "next", "commodity"]]
+        level = level.dropna(subset=["next"]).rename(columns={"next": "ancestor"}).astype({"ancestor": "int64"})
+    desc = (
+        pd.concat(found).drop_duplicates().rename(columns={"ancestor": "idx"}).assign(has_desc_same=True)
+        if found else pd.DataFrame({"code": [], "idx": [], "commodity": [], "has_desc_same": []})
+    )
+
+    rows = rows.merge(desc.astype({"idx": "int64"}), on=["code", "idx", "commodity"], how="left")
+    rows["has_desc_same"] = rows["has_desc_same"].fillna(False).astype(bool)
+    counts = rows["commodity"].notna() & (~rows["has_children"] | ~rows["has_desc_same"])
+
+    leaf_total = rows.loc[~rows["has_children"]].groupby("code")["percent_estimate"].sum().rename("leaf_total")
+    contrib = rows.loc[counts].assign(
+        declared_part=lambda d: d["percent_estimate"].where(d["is_declared"], 0.0)
+    )
+    out = contrib.groupby(["code", "commodity"]).agg(
+        share=("percent_estimate", "sum"),
+        declared=("declared_part", "sum"),
+        n_ingredients=("percent_estimate", "size"),
+    ).reset_index()
+    out = out.merge(leaf_total, on="code")
+    out = out[(out["leaf_total"] > 0) & (out["share"] > 0)]
+    out["exposure_pct"] = (100 * out["share"] / out["leaf_total"]).clip(upper=100).round(3)
+    out["declared_share"] = (out["declared"] / out["share"]).clip(upper=1).round(3)
+    out = out[out["exposure_pct"] > 0]  # drop shares that round to 0.000%
+    return out[["code", "commodity", "exposure_pct", "declared_share", "n_ingredients"]].sort_values(
+        ["commodity", "exposure_pct"], ascending=[True, False], ignore_index=True
+    )
+
+
+def main():
+    con = storage.connect()
+    rows = con.sql(f"""
+        SELECT code, idx, parent_idx, has_children, text_norm, ingredient_id, percent_estimate, is_declared
+        FROM '{INGREDIENTS}'
+    """).df()
+    rows["commodity"] = link_rows(rows)
+
+    exposure = compute_exposure(rows)
+    storage.write_parquet(exposure, OUT, con)
+
+    links = (
+        rows.groupby(["text_norm", "ingredient_id", "commodity"], dropna=False).size().rename("n_rows").reset_index()
+    )
+    storage.write_parquet(links, OUT_LINKS, con)
+
+    # --- Report -----------------------------------------------------------------------
+    con.register("exposure", exposure)
+    n_products = rows["code"].nunique()
+    summary = con.sql("""
+        SELECT commodity, count(*) AS n, median(exposure_pct) AS med, quantile_cont(exposure_pct, 0.9) AS p90,
+               count(*) FILTER (exposure_pct >= 10) AS n10, avg(declared_share) AS decl
+        FROM exposure GROUP BY commodity
+    """).df().set_index("commodity")
+
+    # Plausibility: median cocoa exposure in categories with known typical cocoa content.
+    checks = con.sql(f"""
+        SELECT label, count(*) AS n, median(e.exposure_pct) AS med
+        FROM (VALUES ('en:dark-chocolates', 'Dark chocolate bars'), ('en:milk-chocolates', 'Milk chocolate bars'),
+                     ('en:cocoa-and-hazelnuts-spreads', 'Cocoa-hazelnut spreads'),
+                     ('en:chocolate-biscuits', 'Chocolate biscuits')) c(tag, label)
+        JOIN '{PRODUCTS}' p ON list_contains(p.categories_tags, c.tag)
+        JOIN exposure e ON e.code = p.code AND e.commodity = 'cocoa'
+        GROUP BY label ORDER BY med DESC
+    """).fetchall()
+
+    lines = [
+        "## Exposure (keyword-baseline linker)",
+        "",
+        "Generated by `data/exposure.py` → `${DATA_DIR}/features/exposure.parquet`. Links from",
+        "`data/commodity_rules.py` (rules in `commodities.yaml`); exposure = linked leaf `percent_estimate`",
+        "/ product leaf total, without double counting (method in the script docstring).",
+        "",
+        f"Products with an ingredient list: {n_products:,}. Ingredient rows linked to a commodity: "
+        f"{int(rows['commodity'].notna().sum()):,} of {len(rows):,}.",
+        "",
+        "| Commodity | Exposed products | ≥10% exposure | Median exposure | 90th pct | Share of exposure with a declared % |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in commodity_ids():
+        if c in summary.index:
+            r = summary.loc[c]
+            lines.append(
+                f"| {c} | {int(r.n):,} | {int(r.n10):,} | {r.med:.1f}% | {r.p90:.1f}% | {r.decl:.0%} |"
+            )
+    lines += [
+        "",
+        "Plausibility check: median cocoa exposure by category",
+        "",
+        "| Category | Products | Median cocoa exposure |",
+        "|---|---|---|",
+        *[f"| {label} | {n:,} | {med:.1f}% |" for label, n, med in checks],
+        "",
+        "Notes:",
+        "",
+        "- \"Declared %\" = share of the exposure coming from ingredients whose own % is printed on the label;",
+        "  the rest relies on Open Food Facts estimates.",
+        "- Chocolate listed without its sub-ingredients counts entirely as cocoa (an upper bound).",
+        "- This is the **keyword baseline**; C1 (the trained linker) must beat it on the hand-labelled test set (#6).",
+        "",
+    ]
+    write_section("exposure", "\n".join(lines))
+    print("\n".join(lines))
+    print(f"Wrote {OUT} ({len(exposure):,} rows) and {OUT_LINKS}")
+
+
+if __name__ == "__main__":
+    main()
