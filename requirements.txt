@@ -5,7 +5,7 @@ python-dotenv>=1.0
 pyyaml>=6.0
 
 # Data
-duckdb>=1.1
+duckdb>=1.1,<2  # 2.0 removed the `->` lambda syntax and relation.fetchone(), which our code uses
 pandas>=2.2
 openpyxl>=3.1
 
