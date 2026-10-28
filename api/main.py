@@ -3,7 +3,9 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from api import config, products
+from pydantic import BaseModel, Field
+
+from api import config, products, scenario
 
 app = FastAPI(title="FoodChain AI API")
 
@@ -45,3 +47,30 @@ def get_product(code: str):
     if product is None:
         raise HTTPException(status_code=404, detail=f"No product with code {code}")
     return product
+
+
+class ScenarioRequest(BaseModel):
+    commodity: str = Field(examples=["cocoa"])
+    shock_pct: float = Field(ge=-90, le=500, description="Permanent change of the world price, in %")
+    horizon_months: int = Field(12, ge=0, le=24)
+    limit: int = Field(25, ge=1, le=200)
+
+
+@app.get("/commodities")
+def list_commodities():
+    """Commodities in scope, how many products are exposed, and whether the price model is reliable."""
+    try:
+        return {"commodities": scenario.list_commodities()}
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.post("/scenario")
+def run_scenario(req: ScenarioRequest):
+    """\"Cocoa +40%\" → most exposed products and their estimated shelf-price change."""
+    try:
+        return scenario.run_scenario(req.commodity, req.shock_pct, req.horizon_months, req.limit)
+    except scenario.UnknownCommodity:
+        raise HTTPException(status_code=404, detail=f"Unknown commodity {req.commodity!r}")
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))

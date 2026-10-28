@@ -40,7 +40,7 @@ commodities:
     notes: Chocolate is itself a mix (cocoa + sugar + milk). If its sub-ingredients are listed, use them; otherwise count the whole chocolate % as cocoa and flag it.
     prices:
       world_bank: [Cocoa]                      # $/kg
-      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01185, label: "Chocolate, cocoa and cocoa-based food products", quality: good}
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01185, label: "Chocolate, cocoa and cocoa-based food products", quality: good, off_category: "en:chocolates"}
 
   - id: coffee
     name: Coffee
@@ -61,7 +61,7 @@ commodities:
     notes: Only 748 products, but many are 100% coffee (exposure ~100%), which makes them strong demo cases.
     prices:
       world_bank: ["Coffee, Arabica", "Coffee, Robusta"]   # $/kg. First = main series; Robusta drives instant coffee.
-      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01220, label: "Coffee and coffee substitutes", quality: good}
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01220, label: "Coffee and coffee substitutes", quality: good, off_category: "en:coffees"}
 
   - id: sugar
     name: Sugar
@@ -82,7 +82,7 @@ commodities:
       exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
     prices:
       world_bank: ["Sugar, EU", "Sugar, world"]   # $/kg. EU sugar is the relevant market for Spain; world as a feature.
-      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", quality: good}
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", quality: good, off_category: "en:sugars"}
 
   - id: wheat
     name: Wheat
@@ -103,7 +103,7 @@ commodities:
     notes: A bare "gluten" in EU labels is almost always wheat gluten -> wheat. OFF files en:gluten and en:spelt outside en:wheat, hence the extra tags.
     prices:
       world_bank: ["Wheat, US HRW", "Wheat, US SRW"]   # $/mt. First = main series.
-      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01113, label: "Bread and bakery products", quality: medium}
+      hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01113, label: "Bread and bakery products", quality: medium, off_category: "en:breads"}
       # Medium: bread prices are mostly labour/energy; wheat is a small cost share. Expect weak pass-through (that is a finding, not a bug).
 
   - id: sunflower_oil
@@ -128,6 +128,7 @@ commodities:
         dataset: prc_hicp_minr
         geo: ES
         code: derived
+        off_category: "en:sunflower-oils"   # products in the retail category, for the typical exposure share
         label: "Vegetable oils excluding olive oil (derived)"
         method: >
           No sunflower index exists, and ES "Vegetable oils" (CP01151) is ~85% olive oil.
