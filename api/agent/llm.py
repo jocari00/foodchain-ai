@@ -18,7 +18,10 @@ PROVIDERS = {
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
 }
-RETRIES = 3  # on rate limits (429) and server errors (5xx)
+# Retries on rate limits (429) and server errors (5xx). The API keeps waits short so a request never hangs;
+# batch scripts (e.g. models/linker/llm_label.py) raise both to ride out per-minute token limits.
+RETRIES = 3
+MAX_WAIT_S = 10
 
 
 class LLMError(Exception):
@@ -57,6 +60,7 @@ def _post(body: dict) -> dict:
     url = f"{PROVIDERS[config.LLM_PROVIDER][0]}/chat/completions"
     headers = {"Authorization": f"Bearer {config.LLM_API_KEY}"}
     for attempt in range(RETRIES + 1):
+        response = None
         try:
             response = httpx.post(url, json=body, headers=headers, timeout=60)
         except httpx.HTTPError as e:
@@ -68,8 +72,17 @@ def _post(body: dict) -> dict:
             if response.status_code != 429 and response.status_code < 500:
                 break  # a bad request will not succeed on retry
         if attempt < RETRIES:
-            time.sleep(2 ** attempt)  # 1, 2, 4 s
+            time.sleep(_wait(response, attempt))
     raise LLMError(error)
+
+
+def _wait(response, attempt: int) -> float:
+    """Seconds before the next try: the provider's Retry-After if it sends one, else 1, 2, 4... (capped)."""
+    try:
+        wait = float(response.headers["retry-after"])
+    except (AttributeError, KeyError, ValueError):  # no response (network error) or no usable header
+        wait = 2 ** attempt
+    return min(wait + 0.5, MAX_WAIT_S)
 
 
 def _cache_file(body: dict) -> Path | None:
