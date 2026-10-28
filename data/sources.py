@@ -16,8 +16,13 @@ PINK_SHEET_URL = (
 EUROSTAT_API = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
 
 
+# The World Bank answers 403 Forbidden to Python's default User-Agent ("Python-urllib/3.x").
+USER_AGENT = "Mozilla/5.0 (compatible; FoodChain-AI data scripts; +https://github.com/jocari00/foodchain-ai)"
+
+
 def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=180) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=180) as response:
         return response.read()
 
 
