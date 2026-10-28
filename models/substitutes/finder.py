@@ -67,7 +67,9 @@ def find(con, code: str, commodity: str, k: int = 5, method: str = "ours", seed:
         result["note"] = "This product has no nutrition data, so similar products cannot be found."
         return result
 
-    tags = [] if t.categories_tags is None else list(t.categories_tags)
+    # No categories comes back as None or pd.NA depending on the query: both mean no list.
+    tags = list(t.categories_tags) if isinstance(t.categories_tags, (list, tuple)) or hasattr(
+        t.categories_tags, "tolist") else []
     pool = None
     for tag in reversed(tags):  # most specific first
         pool = _pool(con, tag, code, commodity)

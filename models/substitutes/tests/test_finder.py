@@ -24,6 +24,7 @@ def con():
         ("dup", "Choco 5", "B", ["en:snacks", "en:chocolates"], nutriments(545, 30, 40), 45.0),  # same name+brand as c5
         ("nonut", "No data", "B", ["en:snacks", "en:chocolates"], [], 1.0),
         ("bisc", "Biscuit", "B", ["en:snacks", "en:biscuits"], nutriments(480, 20, 25), 10.0),
+        ("nocat", "No category", "B", None, nutriments(500, 30, 30), 40.0),
     ]
     for code, name, brand, tags, nut, exp in rows:
         c.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?)", [code, name, brand, tags, nut])
@@ -68,3 +69,7 @@ def test_not_exposed_unknown_and_least_exposed(con):
     assert [s["code"] for s in lowest["substitutes"]] == ["c11"]
     with pytest.raises(ValueError):
         finder.find(con, "c0", "cocoa", method="magic")
+
+
+def test_product_without_categories(con):
+    assert "Not enough similar products" in finder.find(con, "nocat", "cocoa")["note"]
