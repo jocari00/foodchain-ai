@@ -1,14 +1,27 @@
-# Build from the repo root: docker build -f api/Dockerfile -t foodchain-api .
-FROM python:3.11-slim
+# FoodChain AI API as an AWS Lambda container image (Learner Lab: no API Gateway setup needed, function URL).
+# Build from the repo root:  docker build -f api/Dockerfile -t foodchain-api .
+# Run locally:               docker run --rm -p 8080:8080 -v "$PWD/data:/data" -v "$PWD/models:/models" \
+#                              -e DATA_DIR=/data -e MODELS_DIR=/models foodchain-api
+FROM public.ecr.aws/docker/library/python:3.11-slim
+
+# AWS Lambda Web Adapter: turns Lambda invocations into plain HTTP requests to uvicorn.
+# Outside Lambda it does nothing, so the same image runs locally.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
 
 WORKDIR /app
-
-COPY requirements.txt .
+COPY api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY api/ api/
+# DuckDB extensions for S3 (httpfs + aws credential chain). Lambda's filesystem is read-only except /tmp,
+# so install them at build time into a fixed home directory.
+ENV HOME=/opt/duckdb-home
+RUN mkdir -p $HOME && python -c "import duckdb; duckdb.sql('INSTALL httpfs; INSTALL aws')"
 
-# Most hosting platforms (Render, Railway, App Runner) set PORT.
-ENV PORT=8000
-EXPOSE 8000
+COPY api/ api/
+COPY models/__init__.py models/__init__.py
+COPY models/passthrough/__init__.py models/passthrough/model.py models/passthrough/
+COPY data/taxonomy/commodities.yaml data/taxonomy/commodities.yaml
+
+ENV PORT=8080 AWS_LWA_READINESS_CHECK_PATH=/health
+EXPOSE 8080
 CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT}"]

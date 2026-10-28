@@ -1,7 +1,8 @@
 // Calls to the FastAPI backend. Runs on the server (Server Components), so API_URL is not public.
 
 // Where the FastAPI backend lives. Set API_URL in production (e.g. on Vercel).
-export const API_URL = process.env.API_URL ?? "http://localhost:8000";
+// Trailing slash removed: Lambda function URLs end with "/", which would give "//products".
+export const API_URL = (process.env.API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 
 export type ProductSummary = {
   code: string;

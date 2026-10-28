@@ -1,0 +1,48 @@
+"""Checks on the FoodChainApp template (no AWS account needed)."""
+
+import aws_cdk as cdk
+from aws_cdk.assertions import Match, Template
+
+from stacks.app_stack import AppStack
+from stacks.data_stack import DataStack
+
+
+def template() -> Template:
+    app = cdk.App()
+    data = DataStack(app, "Data", synthesizer=cdk.BootstraplessSynthesizer())
+    stack = AppStack(app, "App", bucket=data.bucket, image_tag="abc123", synthesizer=cdk.BootstraplessSynthesizer())
+    return Template.from_stack(stack)
+
+
+def test_two_container_functions_with_public_urls():
+    t = template()
+    t.resource_count_is("AWS::Lambda::Function", 2)
+    t.resource_count_is("AWS::Lambda::Url", 2)
+    t.all_resources_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
+    t.all_resources_properties("AWS::Lambda::Function", {"PackageType": "Image", "Architectures": ["x86_64"]})
+
+
+def test_functions_use_lab_role_and_pinned_image_tag():
+    funcs = template().find_resources("AWS::Lambda::Function")
+    for f in funcs.values():
+        assert "LabRole" in str(f["Properties"]["Role"])
+        assert "abc123" in str(f["Properties"]["Code"]["ImageUri"])
+
+
+def test_api_reads_s3_and_web_points_to_api_url():
+    t = template()
+    t.has_resource_properties("AWS::Lambda::Function", {
+        "MemorySize": 2048,
+        "Environment": {"Variables": Match.object_like({"DATA_DIR": Match.any_value(), "MODELS_DIR": Match.any_value()})},
+    })
+    t.has_resource_properties("AWS::Lambda::Function", {
+        "MemorySize": 1024,
+        "Environment": {"Variables": {"API_URL": Match.any_value()}},
+    })
+
+
+def test_learner_lab_no_iam_no_custom_resources():
+    types = {r["Type"] for r in template().to_json()["Resources"].values()}
+    forbidden = {t for t in types if t.startswith("AWS::IAM::") or t.startswith("Custom::")}
+    assert forbidden == set(), forbidden
+    assert "AWS::ECR::Repository" not in types  # repos are created by push_images.sh

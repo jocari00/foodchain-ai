@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Self-contained server.js for the Lambda container image (web/Dockerfile).
+  output: "standalone",
 };
 
 export default nextConfig;
