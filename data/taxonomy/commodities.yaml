@@ -110,9 +110,10 @@ commodities:
         label: "Vegetable oils excluding olive oil (derived)"
         method: >
           No sunflower index exists, and ES "Vegetable oils" (CP01151) is ~85% olive oil.
-          Derive non-olive vegetable oils from CP01151 and CP011513 using the yearly HICP item weights
-          (prc_hicp_iw): I_other = (w_151 * I_151 - w_11513 * I_11513) / (w_151 - w_11513).
-          Approximate (ignores annual chain-linking); in Spain non-olive oils are mostly sunflower.
+          Derive non-olive vegetable oils from CP01151 and CP011513 with the yearly HICP item weights
+          (prc_hicp_iw), on changes since the previous December (HICP chain-linking):
+          R_other = (w_151 * R_151 - w_11513 * R_11513) / (w_151 - w_11513), then chained.
+          Built by data/hicp.py as CP01151_EXCL_CP011513. In Spain non-olive oils are mostly sunflower.
           Fallback: EU27_2020 CP01151.
         quality: approximate
 
