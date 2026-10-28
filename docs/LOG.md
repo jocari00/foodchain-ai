@@ -90,6 +90,13 @@ or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/
 - **Result:** gradient-boosted trees, MAE 6.91 pp vs 9.29 for the best rule (−26%; −34% on commodity
   ingredients). First clear "AI beats a rule" result for the proof of concept.
 
+### 28 Oct — C4 shock detector v0: climate adds signal, but "last year was bad" is hard to beat
+- **Found:** with a rolling-origin test (train on past years only), the model reaches AUC 0.70 vs 0.49 for the
+  base rate and the El Niño rule, but persistence (last harvest bad → this one too) scores 0.75: bad years cluster.
+  A wetter previous season raises the risk, matching 2023's heavy rains and black-pod disease.
+- **Decision:** keep the simple model as v0, report it honestly; v1 must beat persistence (disaster data, more
+  producing countries). Forecast for the unpublished 2025 harvest: Côte d'Ivoire 21%, Ghana 59% risk.
+
 ---
 
 ## Beliefs we still have to test
