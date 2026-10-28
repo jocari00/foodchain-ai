@@ -1,0 +1,88 @@
+# Ingredient functions v1: what an ingredient DOES in a recipe. Labels for the function classifier (C6),
+# used by the reformulation optimizer (C9) to keep a reformulation valid (a recipe still needs its fat,
+# its sweetener, its structure...).
+#
+# How to label (data/labels/functions_test.csv, column `functions`):
+# - MULTI-LABEL: an ingredient can have several functions, separated by "|", e.g. "leche en polvo" -> protein|fat.
+# - Label the ingredient's MAIN roles in typical recipes, not every possible one.
+# - `other` only if none of the labels fits (e.g. water, a whole food used as itself like "fresa").
+# - Allergen statements ("puede contener trazas de...") and nutrition statements -> not_an_ingredient.
+# - E-numbers: the sheet pre-fills a suggestion from the E-number range (column `suggested`); check it, many
+#   additives have a different main use than their range suggests (E322 lecithin = emulsifier, not antioxidant).
+
+version: 1
+
+functions:
+  - id: sweetener
+    definition: Gives sweetness (sugars, syrups, honey, polyols, intense sweeteners).
+    examples: [azúcar, jarabe de glucosa, miel, dextrosa, sucralosa, maltitol, sucre]
+
+  - id: fat
+    definition: Provides fat or oil (texture, mouthfeel, frying medium).
+    examples: [aceite de girasol, manteca de cacao, mantequilla, aceite de palma, grasa vegetal, nata]
+
+  - id: structure
+    definition: Flours, starches and cereals that build the body or crumb of the product.
+    examples: [harina de trigo, almidón de maíz, sémola de trigo duro, copos de avena, arroz, farina de blat]
+
+  - id: protein
+    definition: Main source of protein (milk proteins, egg, soy, meat, legumes, gluten as protein).
+    examples: [leche desnatada en polvo, huevo, proteína de soja, gluten de trigo, suero de leche, carne de cerdo]
+
+  - id: emulsifier
+    definition: Keeps fat and water mixed.
+    examples: [lecitina de soja, lecitina de girasol, e322, e471, mono y diglicéridos de ácidos grasos]
+
+  - id: thickener_gelling
+    definition: Thickens, gels or stabilises texture (gums, pectins, gelatine, modified starch used as additive).
+    examples: [goma xantana, pectina, carragenano, goma guar, gelatina, e415, almidón modificado]
+
+  - id: leavening
+    definition: Makes doughs rise (raising agents, yeast).
+    examples: [bicarbonato sódico, gasificantes, levadura, e500, e450]
+
+  - id: flavouring
+    definition: Gives flavour or aroma without being a main ingredient (aromas, flavour enhancers, spices, salt).
+    examples: [aroma, aroma natural de vainilla, sal, pimienta, glutamato monosódico, e621, extracto de levadura]
+
+  - id: flavour_ingredient
+    definition: A main ingredient that defines the product's taste (cocoa, coffee, fruit, nuts, cheese).
+    examples: [cacao en polvo, avellanas, café, fresa, queso, chocolate]
+
+  - id: colour
+    definition: Gives or restores colour.
+    examples: [caramelo natural, e150d, colorante, extracto de pimentón, e160a, curcumina]
+
+  - id: preservative
+    definition: Prevents microbial spoilage.
+    examples: [sorbato potásico, e202, nitrito sódico, e250, benzoato sódico]
+
+  - id: antioxidant
+    definition: Prevents oxidation (rancidity, browning).
+    examples: [ácido ascórbico, e300, extracto rico en tocoferoles, e306, e330]
+
+  - id: acidity_regulator
+    definition: Sets or keeps the acidity (acids, buffers).
+    examples: [ácido cítrico, e330, ácido láctico, e270, citrato sódico]
+
+  - id: other
+    definition: None of the above (water, whole foods used as themselves, vitamins/minerals, processing aids).
+    examples: [agua, vitamina c, hierro, fresa, tomate]
+
+  - id: not_an_ingredient
+    definition: Not an ingredient at all (allergen or nutrition statements, label noise).
+    examples: [puede contener trazas de frutos de cáscara, contiene gluten, de los cuales azúcares]
+
+# E-number ranges -> suggested function (EU numbering). Only a SUGGESTION for the labeller.
+e_number_ranges:
+  - {from: 100, to: 199, function: colour}
+  - {from: 200, to: 299, function: preservative}
+  - {from: 300, to: 321, function: antioxidant}
+  - {from: 322, to: 322, function: emulsifier}
+  - {from: 325, to: 385, function: acidity_regulator}
+  - {from: 400, to: 469, function: thickener_gelling}
+  - {from: 470, to: 495, function: emulsifier}
+  - {from: 500, to: 504, function: leavening}
+  - {from: 620, to: 650, function: flavouring}
+  - {from: 900, to: 999, function: sweetener}   # mostly sweeteners (950-969); 900-914 are glazing agents: check
+  - {from: 1400, to: 1452, function: thickener_gelling}   # modified starches
