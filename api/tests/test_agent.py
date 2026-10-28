@@ -99,6 +99,7 @@ def test_history_is_kept_and_trimmed(client, fake_llm):
 
 def test_llm_unavailable_is_a_502(client, monkeypatch):
     monkeypatch.setattr(config, "LLM_API_KEY", "")
+    monkeypatch.setattr(config, "PROVIDER_KEYS", {})
     r = client.post("/agent/chat", json={"message": "hi"})
     assert r.status_code == 502
     assert "LLM_API_KEY" in r.json()["detail"]
@@ -122,12 +123,13 @@ def test_unreliable_model_gives_no_price_in_the_tool(client):
 
 def test_llm_responses_are_cached(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LLM_API_KEY", "test-key")
+    monkeypatch.setattr(config, "LLM_FALLBACK_PROVIDER", "")
     monkeypatch.setattr(config, "LLM_CACHE_DIR", str(tmp_path))
     posts = []
-    monkeypatch.setattr(llm, "_post", lambda body: posts.append(body) or {"content": "hi", "reasoning": "x"})
+    monkeypatch.setattr(llm, "_post", lambda provider, body: posts.append(body) or {"content": "hi", "reasoning": "x"})
     first = llm.chat([{"role": "user", "content": "hello"}])
     second = llm.chat([{"role": "user", "content": "hello"}])
-    assert first == second == {"content": "hi", "tool_calls": []}  # extra fields dropped
+    assert first == second == {"content": "hi", "tool_calls": [], "model": llm.model_name()}  # extra fields dropped
     assert len(posts) == 1
 
 
@@ -140,3 +142,40 @@ def test_retry_waits_for_retry_after_but_never_too_long():
     assert llm._wait(R({"retry-after": "120"}), 0) == llm.MAX_WAIT_S
     assert llm._wait(R({}), 2) == 4.5          # no header: 1, 2, 4 s...
     assert llm._wait(None, 0) == 1.5           # network error: no response at all
+
+
+@pytest.fixture()
+def two_providers(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PROVIDER", "groq")
+    monkeypatch.setattr(config, "LLM_MODEL", "")
+    monkeypatch.setattr(config, "LLM_API_KEY", "")
+    monkeypatch.setattr(config, "PROVIDER_KEYS", {"groq": "g-key", "gemini": "m-key"})
+    monkeypatch.setattr(config, "LLM_FALLBACK_PROVIDER", "gemini")
+    monkeypatch.setattr(config, "LLM_FALLBACK_MODEL", "")
+    monkeypatch.setattr(config, "LLM_CACHE_DIR", "")
+
+
+def test_fallback_answers_when_the_main_provider_fails(two_providers, monkeypatch):
+    calls = []
+
+    def post(provider, body):
+        calls.append((provider, body["model"]))
+        if provider == "groq":
+            raise llm.LLMError("HTTP 429")
+        return {"content": "from gemini"}
+
+    monkeypatch.setattr(llm, "_post", post)
+    reply = llm.chat([{"role": "user", "content": "hi"}])
+    assert reply["content"] == "from gemini" and reply["model"] == llm.PROVIDERS["gemini"][1]
+    assert [c[0] for c in calls] == ["groq", "gemini"]
+
+
+def test_both_providers_failing_is_one_error_with_both_reasons(two_providers, monkeypatch):
+    def post(provider, body):
+        raise llm.LLMError(f"{provider} down")
+
+    monkeypatch.setattr(llm, "_post", post)
+    with pytest.raises(llm.LLMError, match="groq: groq down .* gemini: gemini down"):
+        llm.chat([{"role": "user", "content": "hi"}])
+    monkeypatch.setattr(config, "PROVIDER_KEYS", {"groq": "g-key"})  # no key → no fallback
+    assert llm.targets() == [("groq", llm.PROVIDERS["groq"][1])]
