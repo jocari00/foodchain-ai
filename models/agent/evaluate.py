@@ -118,6 +118,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-tools", action="store_true", help="baseline: the same LLM without our tools")
     args = parser.parse_args()
+    llm.RETRIES, llm.MAX_WAIT_S = 8, 60  # batch run: wait out per-minute rate limits
     mode = "baseline" if args.no_tools else "agent"
     questions = yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))["questions"]
 

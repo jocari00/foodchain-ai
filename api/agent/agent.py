@@ -48,7 +48,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
     for step in range(1, MAX_STEPS + 1):
         reply = llm.chat(messages, tools.TOOLS)
         if not reply["tool_calls"]:
-            return _result(reply["content"], trace, step, "answered")
+            return _result(reply, trace, step, "answered")
         messages.append({"role": "assistant", "content": reply["content"], "tool_calls": reply["tool_calls"]})
         for call in reply["tool_calls"]:
             name = call["function"]["name"]
@@ -63,14 +63,14 @@ def run(message: str, history: list[dict] | None = None) -> dict:
     # Step limit reached: one last call without tools, so the user still gets an answer.
     messages.append({"role": "user", "content": "Answer now with the information you already have."})
     reply = llm.chat(messages)
-    return _result(reply["content"], trace, MAX_STEPS + 1, "step_limit")
+    return _result(reply, trace, MAX_STEPS + 1, "step_limit")
 
 
-def _result(answer: str | None, trace: list[dict], steps: int, stopped: str) -> dict:
+def _result(reply: dict, trace: list[dict], steps: int, stopped: str) -> dict:
     return {
-        "answer": (answer or "").strip() or "Sorry, I could not produce an answer.",
+        "answer": (reply["content"] or "").strip() or "Sorry, I could not produce an answer.",
         "tool_calls": trace,
         "steps": steps,
         "stopped": stopped,
-        "model": llm.model_name(),
+        "model": reply.get("model", llm.model_name()),  # the fallback's model if it answered
     }
