@@ -7,22 +7,15 @@ Output: ${DATA_DIR}/clean/off_spain.parquet
 Run from the repo root: python data/off_spain.py
 """
 
-import os
-from pathlib import Path
+import storage
 
-import duckdb
-from dotenv import load_dotenv
-
-load_dotenv()
-DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
-
-RAW = DATA_DIR / "raw" / "off" / "food.parquet"
-OUT = DATA_DIR / "clean" / "off_spain.parquet"
+RAW = storage.path("raw", "off", "food.parquet")
+OUT = storage.path("clean", "off_spain.parquet")
 
 
 def main():
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect()
+    storage.ensure_parent(OUT)
+    con = storage.connect()
 
     # One row per barcode: if a code appears twice, keep the most recently modified row.
     # `ingredients` is a JSON string (nested list); it is kept as-is for later parsing.

@@ -6,20 +6,15 @@ Output: docs/DATA_REPORT.md
 Run from the repo root: python data/report_off_spain.py
 """
 
-import os
 from datetime import date
 from pathlib import Path
 
-import duckdb
 import yaml
-from dotenv import load_dotenv
 
+import storage
 from report_utils import write_section
 
-load_dotenv()
-DATA_DIR = Path(os.getenv("DATA_DIR", "./data"))
-
-CLEAN = DATA_DIR / "clean" / "off_spain.parquet"
+CLEAN = storage.path("clean", "off_spain.parquet")
 
 # OFF tags per commodity come from the taxonomy (single source of truth). They are a lower bound:
 # OFF misses or mis-tags some texts. This is a rough count, not the ingredient linker.
@@ -39,7 +34,7 @@ def pct(part, total):
 
 
 def main():
-    con = duckdb.connect()
+    con = storage.connect()
     con.sql(f"CREATE VIEW p AS SELECT * FROM '{CLEAN}'")
 
     total, with_ingr, declared, estimated, declared_or_estimated = con.sql(f"""
