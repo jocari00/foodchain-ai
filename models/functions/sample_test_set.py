@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pandas as pd
 import yaml
 from dotenv import load_dotenv
@@ -30,6 +31,14 @@ FUNCTIONS = ROOT / "data" / "taxonomy" / "functions.yaml"
 OUT = ROOT / "data" / "labels" / "functions_test.csv"
 SEED, N_EVERYDAY, N_ADDITIVES = 11, 220, 80
 E_NUMBER = re.compile(r"\be[\s-]?(\d{3,4})[a-z]?\b", re.IGNORECASE)
+
+
+def weighted_sample(df: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
+    """n rows without replacement, probability proportional to n_products (Efraimidis-Spirakis: top n of u^(1/w)).
+    pandas refuses this when a few very common texts dominate the weights."""
+    u = np.random.default_rng(seed).random(len(df))
+    keys = u ** (1.0 / df.n_products.clip(lower=1).to_numpy())
+    return df.iloc[np.argsort(-keys)[:n]]
 
 
 def suggest(text: str, ingredient_id: str | None, ranges: list[dict]) -> str | None:
@@ -49,8 +58,8 @@ def main():
     df = df[df.text.str.len().between(2, 80)].reset_index(drop=True)
     df["suggested"] = [suggest(t, i, ranges) for t, i in zip(df.text, df.top_ingredient_id)]
 
-    additives = df[df.suggested.notna()].sample(N_ADDITIVES, weights="n_products", random_state=SEED)
-    everyday = df.drop(additives.index).sample(N_EVERYDAY, weights="n_products", random_state=SEED)
+    additives = weighted_sample(df[df.suggested.notna()], N_ADDITIVES, SEED)
+    everyday = weighted_sample(df.drop(additives.index), N_EVERYDAY, SEED)
     sample = pd.concat([additives, everyday]).sample(frac=1, random_state=SEED)
     sheet = sample.assign(functions=None, notes=None)[
         ["text", "suggested", "functions", "notes", "n_products", "top_lang"]]
