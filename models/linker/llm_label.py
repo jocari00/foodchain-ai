@@ -15,6 +15,7 @@ Run from the repo root: python models/linker/llm_label.py [--n 4000] [--batch 50
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "data"))
 
 import storage  # noqa: E402
+from api import config  # noqa: E402
 from api.agent import llm  # noqa: E402
 
 TAXONOMY = ROOT / "data" / "taxonomy" / "commodities.yaml"
@@ -93,6 +95,11 @@ def main():
     args = parser.parse_args()
     # Free tiers limit tokens per minute: wait for the provider's Retry-After instead of skipping batches.
     llm.RETRIES, llm.MAX_WAIT_S = 8, 60
+    # Free-tier quotas are per model and per day: labelling 4,000 texts with the agent's model used up its whole
+    # daily quota on 28 Oct and left the agent without tokens. Set LABEL_LLM_MODEL (e.g. openai/gpt-oss-20b)
+    # to label with a different model. The current labels were made with openai/gpt-oss-120b.
+    if os.getenv("LABEL_LLM_MODEL"):
+        config.LLM_MODEL = os.environ["LABEL_LLM_MODEL"]
     if not TEST_SHEET.exists():
         sys.exit(f"{TEST_SHEET} is missing: run models/linker/sample_test_set.py first (test texts are excluded).")
     test_texts = pd.read_csv(TEST_SHEET).text.tolist()
