@@ -129,3 +129,14 @@ def test_llm_responses_are_cached(tmp_path, monkeypatch):
     second = llm.chat([{"role": "user", "content": "hello"}])
     assert first == second == {"content": "hi", "tool_calls": []}  # extra fields dropped
     assert len(posts) == 1
+
+
+def test_retry_waits_for_retry_after_but_never_too_long():
+    class R:
+        def __init__(self, headers):
+            self.headers = headers
+
+    assert llm._wait(R({"retry-after": "3"}), 0) == 3.5
+    assert llm._wait(R({"retry-after": "120"}), 0) == llm.MAX_WAIT_S
+    assert llm._wait(R({}), 2) == 4.5          # no header: 1, 2, 4 s...
+    assert llm._wait(None, 0) == 1.5           # network error: no response at all
