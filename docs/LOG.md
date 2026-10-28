@@ -82,6 +82,14 @@ or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/
 - **Decision:** "less-exposed alternatives" on every product page (same category, similar nutrition, lower exposure).
 - **Why:** gives the product a consumer side next to the manufacturer-side reformulation copilot.
 
+### 28 Oct — C2 % estimator: first model that clearly beats a rule
+- **Found:** OFF's own % estimate can't be the baseline the plan named: on declared ingredients it is within
+  0.5 pp of the label 67% of the time, because OFF computes it from the declared values (it saw the answer).
+- **Decision:** evaluate against fair rules that never see the declared % (position rule, ingredient-in-category
+  lookup) on held-out products; OFF's estimate is reported as a leaky reference only.
+- **Result:** gradient-boosted trees, MAE 6.91 pp vs 9.29 for the best rule (−26%; −34% on commodity
+  ingredients). First clear "AI beats a rule" result for the proof of concept.
+
 ---
 
 ## Beliefs we still have to test

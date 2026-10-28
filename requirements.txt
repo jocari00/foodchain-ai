@@ -17,3 +17,4 @@ httpx>=0.28
 mlflow-skinny>=2.10
 numpy>=1.26
 matplotlib>=3.8
+scikit-learn>=1.5
