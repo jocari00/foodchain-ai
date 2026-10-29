@@ -43,17 +43,19 @@ docker run -d --name fc-web --network fcnet --read-only --tmpfs /tmp -p 8080:808
    `hicp.py`, `commodity_prices.py`, `python models/passthrough/train.py`).
 1. Learner Lab → **Start Lab** → **AWS Details** → **AWS CLI: Show** → copy into `~/.aws/credentials`
    (`[default]`). They expire when the session ends.
-2. Data lake, then the data:
+2. Data lake, then the data. `cdk deploy` does **not** work in Learner Lab (tested 29 Oct: it needs
+   `iam:PassRole` on the bootstrap roles), so CDK only writes the templates and CloudFormation deploys them:
    ```bash
-   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 deploy FoodChainData && cd ..
-   bash infra/upload_data.sh
+   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+   aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json && cd ..
+   DATA_DIR=C:/fc-data bash infra/upload_data.sh     # DATA_DIR / MODELS_DIR as in .env
+   python infra/put_llm_secret.py                     # LLM keys from .env → Secrets Manager, never printed
    ```
-   If `cdk deploy` complains about bootstrapping: `npx aws-cdk@2 synth` then
-   `aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json`.
-3. Images, then the app (the push script prints the exact deploy command with the image tag):
+3. Images, then the app (the push script prints the image tag, the current commit):
    ```bash
    bash infra/push_images.sh
-   cd infra && npx aws-cdk@2 deploy FoodChainApp -c image_tag=<tag printed above>
+   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+   aws cloudformation deploy --stack-name FoodChainApp --template-file cdk.out/FoodChainApp.template.json
    ```
 4. Open the `WebUrl` output. The first request after idle is slow (cold start: the API loads its tables).
 
