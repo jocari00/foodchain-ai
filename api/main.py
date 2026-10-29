@@ -3,9 +3,12 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from api import config, products, scenario
+from api.agent import agent, llm
 from models.substitutes import finder
 
 app = FastAPI(title="FoodChain AI API")
@@ -89,3 +92,22 @@ def run_scenario(req: ScenarioRequest):
         raise HTTPException(status_code=404, detail=f"Unknown commodity {req.commodity!r}")
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000, examples=["What if cocoa rises 40%?"])
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/agent/chat")
+def agent_chat(req: ChatRequest):
+    """The LLM agent (C10): answer + every tool call it made (tool, arguments, result)."""
+    try:
+        return agent.run(req.message, [t.model_dump() for t in req.history])
+    except llm.LLMError as e:
+        raise HTTPException(status_code=502, detail=f"The language model is unavailable: {e}")

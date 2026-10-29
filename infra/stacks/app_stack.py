@@ -40,6 +40,8 @@ class AppStack(Stack):
             "DATA_DIR": f"s3://{bucket.bucket_name}",
             "MODELS_DIR": f"s3://{bucket.bucket_name}/models",
             "CORS_ORIGINS": "*",                    # the web app calls the API server-side; no browser calls
+            "LLM_PROVIDER": "groq",
+            "LLM_CACHE_DIR": "/tmp/llm-cache",      # only /tmp is writable on Lambda
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
