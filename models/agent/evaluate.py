@@ -80,12 +80,15 @@ def expected_numbers(question: dict) -> list[float]:
     return [field(tools.call(s["tool"], s.get("args") or {}), s["field"]) for s in specs]
 
 
-def check(question: dict, answer: str, called: set[str]) -> dict:
-    """Each check → True/False. 'tools' is only scored for the agent (None for the baseline)."""
-    text = answer.lower()
+def check(question: dict, answer: str, called: set[str] | None, tried: set[str] | None = None) -> dict:
+    """Each check → True/False. Tool checks are only scored for the agent (None for the baseline).
+    called = tools that returned a result; tried = every tool called, including those that returned an error."""
+    text = answer.lower().replace("’", "'")  # typographic apostrophe: "can’t" → "can't"
     results = {}
     if "tools" in question:
         results["tools"] = set(question["tools"]) <= called if called is not None else None
+    if "tools_tried" in question:
+        results["tools_tried"] = set(question["tools_tried"]) <= tried if tried is not None else None
     if "contains_any" in question:
         results["contains_any"] = all(any(w.lower() in text for w in group) for group in question["contains_any"])
     if "contains_none" in question:
@@ -129,8 +132,9 @@ def main():
         except llm.LLMError as e:
             answer, trace = f"[LLM error: {e}]", []
         called = {c["tool"] for c in trace if c["ok"]} if not args.no_tools else None
-        checks = check(q, answer, called)
-        content = [v for k, v in checks.items() if k != "tools"]
+        tried = {c["tool"] for c in trace} if not args.no_tools else None
+        checks = check(q, answer, called, tried)
+        content = [v for k, v in checks.items() if k not in ("tools", "tools_tried")]
         rows.append({
             "id": q["id"], "kind": q["kind"], "question": q["question"], "answer": answer,
             "tools_called": [c["tool"] for c in trace], "checks": checks,

@@ -43,3 +43,15 @@ def test_no_percent_allows_only_the_numbers_from_the_question():
     q = {"no_percent_except": [30]}
     assert evaluate.check(q, "Palm oil +30% is not covered.", None)["no_percent"]
     assert not evaluate.check(q, "Palm oil +30% would raise prices 4%.", None)["no_percent"]
+
+
+def test_typographic_apostrophes_match_the_word_lists():
+    q = {"contains_any": [["can't"]]}
+    assert evaluate.check(q, "Sorry, I can’t forecast prices.", None)["contains_any"]
+
+
+def test_tools_tried_accepts_a_tool_that_returned_an_error():
+    q = {"tools_tried": ["get_product"]}
+    assert evaluate.check(q, "Not found.", set(), {"get_product"})["tools_tried"] is True
+    assert evaluate.check(q, "Not found.", set(), set())["tools_tried"] is False
+    assert evaluate.check(q, "Not found.", None, None)["tools_tried"] is None
