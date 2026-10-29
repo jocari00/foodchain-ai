@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from api import config, products, scenario
 from api.agent import agent, llm
+from models.substitutes import finder
 
 app = FastAPI(title="FoodChain AI API")
 
@@ -50,6 +51,20 @@ def get_product(code: str):
     if product is None:
         raise HTTPException(status_code=404, detail=f"No product with code {code}")
     return product
+
+
+@app.get("/products/{code}/substitutes")
+def get_substitutes(code: str, commodity: str = "cocoa", limit: int = Query(5, ge=1, le=20)):
+    """Less-exposed alternatives: same category, closest nutrition, clearly lower exposure to `commodity`."""
+    if commodity not in scenario.taxonomy():
+        raise HTTPException(status_code=404, detail=f"Unknown commodity {commodity!r}")
+    try:
+        result = finder.find(products.cursor(), code, commodity, limit)
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No product with code {code}")
+    return result
 
 
 class ScenarioRequest(BaseModel):
