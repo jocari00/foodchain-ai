@@ -113,3 +113,21 @@ export async function runScenario(commodity: string, shockPct: number): Promise<
 export function signedPct(value: number): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
+
+// The agent (C10): POST /agent/chat. The browser calls our route app/api/chat, which forwards here.
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+
+export type AgentToolCall = {
+  tool: string;
+  args: Record<string, unknown> | null;
+  ok: boolean;
+  result: unknown;
+};
+
+export type AgentReply = {
+  answer: string;
+  tool_calls: AgentToolCall[];
+  steps: number;
+  stopped: "answered" | "step_limit";
+  model: string;
+};

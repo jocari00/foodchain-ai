@@ -94,3 +94,43 @@
 .search input[type="number"] {
   flex: 0 0 90px;
 }
+
+.chat {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chat li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.answer {
+  white-space: pre-wrap;
+}
+
+.example {
+  margin: 4px 8px 4px 0;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.result {
+  max-height: 200px;
+  overflow: auto;
+  font-size: 0.8em;
+}
