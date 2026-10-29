@@ -1,6 +1,9 @@
 """Substitute finder v0: less-exposed alternatives to a product (consumer side, issue #35).
 
 For a product and a commodity (e.g. cocoa):
+0. Candidates: only products where the linker found at least one of the five commodities. A product with no
+   exposure row at all usually has no readable ingredient list (packaging OCR, price labels): its exposure is
+   unknown, not 0%, so it must not be offered as a "less exposed" alternative.
 1. Category: the most specific OFF category of the product that has at least MIN_POOL other products;
    otherwise its parent, and so on up the product's category list.
 2. Nutrition distance: per-100 g values (energy, fat, saturated fat, carbohydrates, sugars, fiber, proteins,
@@ -42,7 +45,8 @@ def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
 
 
 def _pool(con, tag: str, code: str, commodity: str) -> pd.DataFrame:
-    pool = _products(con, "list_contains(p.categories_tags, $tag) AND p.code <> $code",
+    pool = _products(con, "list_contains(p.categories_tags, $tag) AND p.code <> $code "
+                          "AND p.code IN (SELECT code FROM exposure)",  # exposure known (see step 0)
                      {"tag": tag, "code": code}, commodity)
     pool = pool.dropna(subset=REQUIRED + ["name"])
     # OFF has the same product under several barcodes: keep one per name + brand.

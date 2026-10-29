@@ -26,10 +26,13 @@ def con():
         ("nonut", "No data", "B", ["en:snacks", "en:chocolates"], [], 1.0),
         ("bisc", "Biscuit", "B", ["en:snacks", "en:biscuits"], nutriments(480, 20, 25), 10.0),
         ("nocat", "No category", "B", None, nutriments(500, 30, 30), 40.0),
+        # Unreadable ingredient list: no exposure row at all. Same nutrition as c0, so it would rank first.
+        ("unread", "Unreadable", "B", ["en:snacks", "en:chocolates"], nutriments(550, 35, 30), None),
     ]
     for code, name, brand, tags, nut, exp in rows:
         c.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?)", [code, name, brand, tags, nut])
-        c.execute("INSERT INTO exposure VALUES (?, 'cocoa', ?)", [code, exp])
+        if exp is not None:
+            c.execute("INSERT INTO exposure VALUES (?, 'cocoa', ?)", [code, exp])
     return c
 
 
@@ -63,7 +66,8 @@ def test_small_category_falls_back_to_parent(con):
 
 
 def test_not_exposed_unknown_and_least_exposed(con):
-    con.execute("DELETE FROM exposure WHERE code = 'c11'")
+    # c11 becomes a readable product with sugar but no cocoa: a known 0% (not an unknown exposure).
+    con.execute("UPDATE exposure SET commodity = 'sugar' WHERE code = 'c11'")
     assert "no cocoa" in finder.find(con, "c11", "cocoa")["note"]
     assert finder.find(con, "nope", "cocoa") is None
     lowest = finder.find(con, "c10", "cocoa")  # 20%: nothing is ≥5 points lower except c11 (now 0%)
@@ -79,3 +83,9 @@ def test_product_without_categories(con):
 def test_distance_is_zero_when_no_nutrient_varies():
     pool = pd.DataFrame({n: [1.0, 1.0] for n in finder.NUTRIENTS})
     assert finder.nutrition_distance(pool, pool.iloc[0]).tolist() == [0.0, 0.0]
+
+
+@pytest.mark.parametrize("method", finder.METHODS)
+def test_products_with_unknown_exposure_are_never_candidates(con, method):
+    result = finder.find(con, "c0", "cocoa", k=20, method=method)
+    assert "unread" not in [s["code"] for s in result["substitutes"]]
