@@ -1,4 +1,4 @@
-# C5 — Price pass-through (v0)
+# C5 — Price pass-through (v1)
 
 How much of a commodity price shock reaches **Spanish shelf prices**, and how fast. One model per commodity.
 
@@ -12,17 +12,29 @@ Distributed-lag OLS on monthly log-changes (`model.py`):
 - retail: Eurostat HICP Spain for the commodity's category (`hicp.parquet`, codes in `commodities.yaml`)
 - commodity: World Bank main series **in EUR** (`commodity_prices.parquet`)
 - food: Spanish food HICP (`CP011`), a control for general food inflation
-- L ∈ {0, 1, 3, 6, 12}, chosen on a validation window inside the training data (fit ≤ 2021, validate 2022–2023)
+- Chosen on a validation window inside the training data (fit ≤ 2021, validate Spain 2022–2023), never on test:
+  L ∈ {0, 1, 3, 6, 12, 18, 24} and the data: Spain only, or pooled over the 27 EU countries
+  (`hicp_eu.parquet`: same regression, each country's own retail and food index, ~27× the observations).
 
 ## Evaluation (`model-eval` skill)
-- **Time split:** train 2015-01 → 2023-12, test 2024-01 → latest (32 months, includes the 2024 cocoa spike).
+- **Time split:** train 2015-01 → 2023-12, test 2024-01 → latest (33 months, includes the 2024 cocoa spike).
 - **Headline metric:** MAE of the monthly retail change (percentage points). Secondary: direction accuracy.
 - **Baselines:** no change; last month's change; the same regression *without* commodity prices.
 - Results per commodity: `docs/RESULTS.md`. Runs: MLflow experiment `passthrough` (`./mlruns`).
 
-**Honest summary (v0):** cocoa and coffee beat every baseline, but only slightly, and they **underestimate**
+**v0 → v1 (29 Oct 2026, done by Claude for the Models pair).** With data up to Sept 2026, v0 (Spain only,
+L ≤ 12) no longer beat its best baseline for cocoa (MAE 0.973 vs 0.968 pp for "last month's change"), so cocoa
+scenarios showed exposure only. Loosening the `reliable` rule after seeing that would have been tuning on test.
+Instead we tried the two v1 ideas below with the selection rule written down first: the variant and L with the
+lowest **validation** MAE win; the test is looked at once; the `reliable` rule is unchanged.
+Validation picked **Spain only** for every commodity (pooling over the EU was worse: other countries' prices react
+differently) and **L = 18** for cocoa, coffee and wheat. On test, cocoa is back to beating every baseline
+(MAE 0.94 vs 0.97 pp) and the dynamic backtest moves closer to reality (+14% vs actual +31%; v0: +8%).
+Caveat: we only tried v1 *because* v0 failed on test, so the test is not fully untouched; say so in the report.
+
+**Honest summary (v1):** cocoa and coffee beat every baseline, but only slightly, and they **underestimate**
 big shocks. The 2015–2023 training years had no spike like 2024, so the model learned a small pass-through
-(cocoa long-run elasticity ≈ 0.07; the 2024–26 episode implies ≈ 0.2–0.3). Sugar, sunflower oil and wheat don't
+(cocoa: +40% → +2.3% in 12 months; the 2024–26 episode implies far more). Sugar, sunflower oil and wheat don't
 beat their baselines. A model is marked `reliable` (and used in scenarios) only if it beats every baseline on
 the test months **and** has a positive long-run effect.
 
@@ -40,7 +52,7 @@ m = PassThrough.from_dict(...)              # one entry of passthrough.json
 impulse_response(m, shock_pct=40, horizon=12)  # cumulative % shelf-price change, months 0..12
 ```
 
-## Ideas for v1 (Models pair)
-- **More data:** pool the same regression over all EU countries' HICP (27× the observations).
-- Longer lags (18–24 months: chocolate makers hedge cocoa 6–18 months ahead), asymmetric up/down effects.
+## Ideas for v2 (Models pair)
+- Tried in v1: pooling over EU countries (lost on validation) and lags up to 24 months (L = 18 won).
+- Asymmetric up/down effects; country fixed effects if pooling is retried.
 - Use the 2024 episode as a stress test, not just MAE: report predicted vs actual cumulative change.

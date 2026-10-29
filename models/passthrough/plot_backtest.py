@@ -42,7 +42,7 @@ def main(commodity: str = "cocoa"):
     series = {
         f"World {commodity} price (EUR)": (pd.concat([start, prices / prices[BASE] * 100]), ORANGE, "-"),
         f"Spanish {LABELS[commodity]} shelf price": (pd.concat([start, back["actual_index"] * 100]), BLUE, "-"),
-        "Model prediction (C5 v0)": (pd.concat([start, back["simulated_index"] * 100]), AQUA, "--"),
+        "Model prediction (C5 v1)": (pd.concat([start, back["simulated_index"] * 100]), AQUA, "--"),
     }
     end = back.index.max()
     for name, (s, *_rest) in series.items():
