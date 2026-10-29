@@ -1,0 +1,122 @@
+"""Substitute finder v0: less-exposed alternatives to a product (consumer side, issue #35).
+
+For a product and a commodity (e.g. cocoa):
+1. Category: the most specific OFF category of the product that has at least MIN_POOL other products;
+   otherwise its parent, and so on up the product's category list.
+2. Nutrition distance: per-100 g values (energy, fat, saturated fat, carbohydrates, sugars, fiber, proteins,
+   salt), each scaled by its spread within the category, then the root mean square difference.
+3. Methods (model-eval skill: the same category and pool for all three):
+   - "ours":              candidates clearly less exposed (at least MIN_DROP_PP points and MIN_DROP_REL lower),
+                          closest nutrition first;
+   - "closest_nutrition": baseline, closest nutrition first, exposure ignored;
+   - "random":            baseline, random products of the category.
+
+Works on a DuckDB connection with the API's `products` and `exposure` tables (api/products.py).
+"""
+
+import random
+
+import pandas as pd
+
+NUTRIENTS = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
+REQUIRED = ["energy-kcal", "fat", "sugars", "proteins", "salt"]  # a candidate without these is skipped
+MIN_POOL = 10  # products a category needs to be used
+MIN_DROP_PP, MIN_DROP_REL = 5.0, 0.2  # "clearly less exposed": ≥5 points AND ≥20% lower
+METHODS = ("ours", "closest_nutrition", "random")
+
+
+def _nutrient(name: str) -> str:
+    return f"""list_filter(nutriments, lambda x: x.name = '{name}')[1]."100g"::DOUBLE AS "{name}" """
+
+
+def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
+    return con.execute(
+        f"""
+        SELECT p.code, p.name, p.brands, p.categories_tags, coalesce(e.exposure_pct, 0)::DOUBLE AS exposure_pct,
+               {", ".join(_nutrient(n) for n in NUTRIENTS)}
+        FROM products p LEFT JOIN exposure e ON e.code = p.code AND e.commodity = $commodity
+        WHERE {where}
+        """,
+        params | {"commodity": commodity},
+    ).df()
+
+
+def _pool(con, tag: str, code: str, commodity: str) -> pd.DataFrame:
+    pool = _products(con, "list_contains(p.categories_tags, $tag) AND p.code <> $code",
+                     {"tag": tag, "code": code}, commodity)
+    pool = pool.dropna(subset=REQUIRED + ["name"])
+    # OFF has the same product under several barcodes: keep one per name + brand.
+    key = pool["name"].str.lower().str.strip() + "|" + pool["brands"].fillna("").str.lower().str.strip()
+    return pool.loc[~key.duplicated()].reset_index(drop=True)
+
+
+def find(con, code: str, commodity: str, k: int = 5, method: str = "ours", seed: int = 0) -> dict | None:
+    """Substitutes for one product. None if the product does not exist."""
+    target = _products(con, "p.code = $code", {"code": code}, commodity)
+    if target.empty:
+        return None
+    t = target.iloc[0]
+    result = {
+        "code": code, "commodity": commodity, "method": method, "exposure_pct": round(float(t.exposure_pct), 1),
+        "category": None, "substitutes": [], "note": None,
+    }
+    if t.exposure_pct <= 0:
+        result["note"] = f"This product contains no {commodity.replace('_', ' ')} that we can detect."
+        return result
+    if pd.isna(t[REQUIRED]).any():
+        result["note"] = "This product has no nutrition data, so similar products cannot be found."
+        return result
+
+    # No categories comes back as None or pd.NA depending on the query: both mean no list.
+    tags = list(t.categories_tags) if isinstance(t.categories_tags, (list, tuple)) or hasattr(
+        t.categories_tags, "tolist") else []
+    pool = None
+    for tag in reversed(tags):  # most specific first
+        pool = _pool(con, tag, code, commodity)
+        pool = pool[pool["name"].str.lower().str.strip() != str(t["name"]).lower().strip()]
+        if len(pool) >= MIN_POOL:
+            result["category"] = tag
+            break
+    if result["category"] is None:
+        result["note"] = "Not enough similar products in its categories to suggest alternatives."
+        return result
+
+    pool = pool.assign(distance=nutrition_distance(pool, t))
+    if method == "ours":
+        drop = max(MIN_DROP_PP, MIN_DROP_REL * t.exposure_pct)
+        chosen = pool[pool.exposure_pct <= t.exposure_pct - drop].sort_values(["distance", "code"]).head(k)
+        if chosen.empty:
+            result["note"] = "No clearly less-exposed product in this category."
+    elif method == "closest_nutrition":
+        chosen = pool.sort_values(["distance", "code"]).head(k)
+    elif method == "random":
+        chosen = pool.iloc[random.Random(f"{seed}-{code}").sample(range(len(pool)), min(k, len(pool)))]
+    else:
+        raise ValueError(f"Unknown method {method!r}, expected one of {METHODS}")
+
+    result["substitutes"] = [
+        {
+            "code": row.code, "name": row.name, "brands": row.brands,
+            "exposure_pct": round(row.exposure_pct, 1),
+            "exposure_drop_pp": round(t.exposure_pct - row.exposure_pct, 1),
+            "nutrition_distance": round(row.distance, 2),
+        }
+        for row in chosen.itertuples()
+    ]
+    return result
+
+
+def nutrition_distance(pool: pd.DataFrame, target: pd.Series) -> pd.Series:
+    """Root mean square of per-nutrient differences, each scaled by the category's spread (std)."""
+    squared = []
+    for n in NUTRIENTS:
+        if pd.isna(target[n]):
+            continue
+        spread = pool[n].std()
+        if not spread or pd.isna(spread):
+            continue
+        squared.append(((pool[n] - target[n]) / spread) ** 2)
+    if not squared:  # no nutrient varies within the category: every candidate is equally close
+        return pd.Series(0.0, index=pool.index)
+    # A nutrient missing for a candidate does not count against it (mean over the ones it has).
+    return pd.concat(squared, axis=1).mean(axis=1, skipna=True) ** 0.5
