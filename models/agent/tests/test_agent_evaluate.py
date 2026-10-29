@@ -55,3 +55,14 @@ def test_tools_tried_accepts_a_tool_that_returned_an_error():
     assert evaluate.check(q, "Not found.", set(), {"get_product"})["tools_tried"] is True
     assert evaluate.check(q, "Not found.", set(), set())["tools_tried"] is False
     assert evaluate.check(q, "Not found.", None, None)["tools_tried"] is None
+
+
+@pytest.mark.parametrize("text, lang", [
+    ("What if cocoa rises 40%?", "en"),
+    ("¿Qué pasa si el precio del cacao sube un 40%?", "es"),
+    ("There are **6,966** products sold in Spain that are exposed to cocoa.", "en"),
+    ("Nocilla contiene ≈ 8.8 % de cacao según su lista de ingredientes.", "es"),
+    ("El modelo de paso de precios es fiable solo para el café.", "es"),
+])
+def test_language_of_questions_and_answers(text, lang):
+    assert evaluate.language(text) == lang

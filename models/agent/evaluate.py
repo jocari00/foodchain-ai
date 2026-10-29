@@ -60,6 +60,20 @@ def percentages_in(text: str) -> list[float]:
     return [float(n.replace(",", ".")) for n in re.findall(r"(\d+(?:[.,]\d+)?)\s*%", text)]
 
 
+# Rule 8 of the agent's prompt: reply in the language of the question. Scored on its own (not part of task
+# success), so the content checks above can accept an answer in either language.
+SPANISH_WORDS = {"el", "la", "los", "las", "que", "para", "con", "una", "del", "por", "es", "está", "su", "al", "y"}
+ENGLISH_WORDS = {"the", "of", "and", "to", "is", "for", "with", "are", "that", "this", "it", "can", "be"}
+
+
+def language(text: str) -> str:
+    """'es' or 'en', by counting very common words (enough to tell these two languages apart)."""
+    if "¿" in text:
+        return "es"
+    words = re.findall(r"[a-záéíóúñ]+", text.lower())
+    return "es" if sum(w in SPANISH_WORDS for w in words) > sum(w in ENGLISH_WORDS for w in words) else "en"
+
+
 def close(a: float, b: float) -> bool:
     return abs(a - b) <= max(0.15, 0.01 * abs(b))
 
@@ -140,13 +154,16 @@ def main():
             "tools_called": [c["tool"] for c in trace], "checks": checks,
             "success": all(v for v in checks.values() if v is not None) and not args.no_tools,
             "content_ok": all(content),
+            "same_language": language(answer) == language(q["question"]),
         })
         mark = "PASS" if rows[-1]["success"] or (args.no_tools and rows[-1]["content_ok"]) else "fail"
         print(f"{q['id']} {mark:4} {checks}  {answer[:90]!r}")
 
     n = len(rows)
-    metrics = {"task_success": sum(r["success"] for r in rows) / n, "content_score": sum(r["content_ok"] for r in rows) / n}
-    print(f"\n{mode}: task success {metrics['task_success']:.0%}, content score {metrics['content_score']:.0%} "
+    metrics = {"task_success": sum(r["success"] for r in rows) / n, "content_score": sum(r["content_ok"] for r in rows) / n,
+               "same_language": sum(r["same_language"] for r in rows) / n}
+    print(f"\n{mode}: task success {metrics['task_success']:.0%}, content score {metrics['content_score']:.0%}, "
+          f"same language as the question {metrics['same_language']:.0%} "
           f"({n} questions, model {llm.model_name()})")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -193,7 +210,8 @@ def write_results():
         f"| C10 agent v0 | Answer buyer questions by calling our models as tools | {n} scripted questions "
         f"(`models/agent/eval_questions.yaml`) | same LLM, no tools | content {b['metrics']['content_score']:.0%} | "
         f"task success {a['metrics']['task_success']:.0%} (content {a['metrics']['content_score']:.0%}) | "
-        f"{a['model']}; numbers checked against our own tools; by kind: {kinds} |"
+        f"{a['model']}; numbers checked against our own tools; by kind: {kinds}; answers in the question's "
+        f"language: agent {a['metrics'].get('same_language', 0):.0%}, baseline {b['metrics'].get('same_language', 0):.0%} |"
     )
     text = RESULTS.read_text(encoding="utf-8")
     kept = [line for line in text.splitlines() if not line.startswith("| C10 agent")]
