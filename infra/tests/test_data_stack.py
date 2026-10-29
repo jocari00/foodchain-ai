@@ -65,3 +65,13 @@ def test_no_bootstrap_dependency():
 def test_outputs_lab_role_arn():
     outputs = template().to_json()["Outputs"]
     assert "LabRole" in json.dumps(outputs["LabRoleArn"])
+
+
+def test_athena_catalog_uses_lab_role_and_caps_scans():
+    t = template()
+    t.has_resource_properties("AWS::Glue::Database", {"DatabaseInput": {"Name": "foodchain"}})
+    crawler = next(iter(t.find_resources("AWS::Glue::Crawler").values()))["Properties"]
+    assert "LabRole" in str(crawler["Role"])
+    t.has_resource_properties("AWS::Athena::WorkGroup", {
+        "WorkGroupConfiguration": Match.object_like({"BytesScannedCutoffPerQuery": 1_000_000_000}),
+    })

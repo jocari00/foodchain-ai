@@ -9,14 +9,17 @@ Control logic (ours, not the LLM's):
 - Arguments the LLM sends as invalid JSON are reported back to it as a tool error.
 - The system prompt makes it refuse to invent numbers, to forecast outside the tools, or to give a price
   impact when the pass-through model is not reliable.
+- v1 (29 Oct): the answer language is enforced in code (v0 answered 7 of 20 English questions in Spanish):
+  the detected language is restated next to the user's message. Rules 5, 9 and 10 are new.
 """
 
 import json
 
-from api.agent import llm, tools
+from api.agent import language, llm, tools
 
 MAX_STEPS = 5
 MAX_HISTORY = 10  # earlier turns kept from the conversation
+STEP_LIMIT_ANSWER = "Sorry, I could not finish this answer within the step limit. Please ask a narrower question."
 
 SYSTEM_PROMPT = """You are FoodChain AI, an assistant for retail buyers and shoppers in Spain. You explain how \
 world commodity price shocks (cocoa, coffee, sugar, wheat, sunflower oil) reach food products sold in Spain.
@@ -30,12 +33,18 @@ conversation. Never invent products, percentages or prices. If you did not get i
 say clearly that there is no reliable price estimate for that commodity yet. Do not estimate one yourself.
 4. Price impacts are estimates at retail-category level (Spanish price index) scaled by each product's exposure, \
 not forecasts of a specific product's price. Say this when you give one.
-5. You cannot forecast future world commodity prices; you can only run what-if scenarios for a given shock.
+5. You cannot forecast future world commodity prices; you can only run what-if scenarios for a given shock. \
+For ANY question about a price change of a commodity (what if, rises, falls, +X%, impact), call run_scenario with \
+that change, even if you already know whether the price model is reliable: list_commodities never answers a what-if.
 6. If a tool returns an error, explain the problem briefly instead of guessing.
 7. To find a product's exposure, search for it first, then call get_product with its barcode. For less-exposed \
 alternatives to a product, search for it, then call find_substitutes with its barcode and the commodity.
 8. Reply in the language of the user's last message (English question → English answer, Spanish → Spanish), \
 briefly. Use the product names and numbers from the tools; round to 1 decimal.
+9. "Exposed products" means products with at least 1% of the commodity (the same count in every tool).
+10. Exposure is the share of the product made of the commodity, not its nutrition: "sugar" here means cane or beet \
+sugar only (glucose syrup, fructose, lactose and honey are not counted). Say "cane/beet sugar" and never present \
+the exposure as the product's total sugar content.
 Politely decline questions unrelated to food products and commodity prices."""
 
 
@@ -43,7 +52,9 @@ def run(message: str, history: list[dict] | None = None) -> dict:
     """Answer one user message. Returns {answer, tool_calls, steps, stopped, model}."""
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages += [{"role": h["role"], "content": h["content"]} for h in (history or [])[-MAX_HISTORY:]]
-    messages.append({"role": "user", "content": message})
+    lang = language.detect(message)
+    reminder = f"\n\n(Answer in {language.NAMES[lang]}.)" if lang else ""
+    messages.append({"role": "user", "content": message + reminder})
 
     trace = []
     for step in range(1, MAX_STEPS + 1):
@@ -63,7 +74,12 @@ def run(message: str, history: list[dict] | None = None) -> dict:
 
     # Step limit reached: one last call without tools, so the user still gets an answer.
     messages.append({"role": "user", "content": "Answer now with the information you already have."})
-    reply = llm.chat(messages)
+    try:
+        reply = llm.chat(messages)
+    except llm.LLMError:
+        # Some models still try to call a tool here and the provider rejects it (Groq: HTTP 400, found in the
+        # 29 Oct evaluation): give up politely instead of failing the whole request.
+        reply = {"content": STEP_LIMIT_ANSWER, "tool_calls": []}
     return _result(reply, trace, MAX_STEPS + 1, "step_limit")
 
 

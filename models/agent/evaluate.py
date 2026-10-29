@@ -10,6 +10,8 @@ Outputs: ${MODELS_DIR}/agent/artifacts/eval_<mode>.json (every answer, tool call
 Run from the repo root (needs the data, the pass-through model and LLM_API_KEY in .env):
     python models/agent/evaluate.py              # the agent
     python models/agent/evaluate.py --no-tools   # the baseline
+    python models/agent/evaluate.py --set new    # the 12 new questions (eval_questions_new.yaml), v0 vs v1
+    (to score an older agent on them, run this file from a checkout of that version with --label v0)
 LLM responses are cached (LLM_CACHE_DIR), so a rerun with unchanged prompts costs nothing.
 """
 
@@ -29,7 +31,8 @@ sys.path.insert(0, str(ROOT))
 from api import config  # noqa: E402
 from api.agent import agent, llm, tools  # noqa: E402
 
-QUESTIONS = Path(__file__).resolve().parent / "eval_questions.yaml"
+QUESTION_SETS = {"scripted": Path(__file__).resolve().parent / "eval_questions.yaml",
+                 "new": Path(__file__).resolve().parent / "eval_questions_new.yaml"}
 RESULTS = ROOT / "docs" / "RESULTS.md"
 OUT_DIR = Path(config.MODELS_DIR) / "agent" / "artifacts"
 
@@ -134,10 +137,13 @@ def ask(question: str, use_tools: bool) -> tuple[str, list[dict]]:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-tools", action="store_true", help="baseline: the same LLM without our tools")
+    parser.add_argument("--set", default="scripted", choices=QUESTION_SETS, help="which questions")
+    parser.add_argument("--label", default="", help="agent version in the output name, e.g. v0")
     args = parser.parse_args()
     llm.RETRIES, llm.MAX_WAIT_S = 8, 60  # batch run: wait out per-minute rate limits
     mode = "baseline" if args.no_tools else "agent"
-    questions = yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))["questions"]
+    questions = yaml.safe_load(QUESTION_SETS[args.set].read_text(encoding="utf-8"))["questions"]
+    name = "_".join(x for x in (mode, "" if args.set == "scripted" else args.set, args.label) if x)
 
     rows = []
     for q in questions:
@@ -167,11 +173,11 @@ def main():
           f"({n} questions, model {llm.model_name()})")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    (OUT_DIR / f"eval_{mode}.json").write_text(
+    (OUT_DIR / f"eval_{name}.json").write_text(
         json.dumps({"mode": mode, "model": llm.model_name(), "metrics": metrics, "rows": rows}, indent=2,
                    ensure_ascii=False, default=str), encoding="utf-8")
-    log_mlflow(mode, metrics, n)
-    write_results()
+    log_mlflow(name, metrics, n)
+    write_results() if args.set == "scripted" else write_results_new()
 
 
 def log_mlflow(mode: str, metrics: dict, n: int):
@@ -215,6 +221,30 @@ def write_results():
     )
     text = RESULTS.read_text(encoding="utf-8")
     kept = [line for line in text.splitlines() if not line.startswith("| C10 agent")]
+    RESULTS.write_text("\n".join(kept).rstrip("\n") + "\n" + row + "\n", encoding="utf-8")
+
+
+def write_results_new():
+    """C10 row for the new questions: agent v1 vs agent v0 vs the no-tools baseline (once all three ran)."""
+    runs = {}
+    for key, file in (("v1", "eval_agent_new.json"), ("v0", "eval_agent_new_v0.json"), ("base", "eval_baseline_new.json")):
+        path = OUT_DIR / file
+        if not path.exists():
+            return
+        runs[key] = json.loads(path.read_text(encoding="utf-8"))
+    m = {k: r["metrics"] for k, r in runs.items()}
+    n = len(runs["v1"]["rows"])
+    row = (
+        f"| C10 agent v1 | Answer buyer questions by calling our models as tools | {n} NEW questions written before "
+        f"running v0/v1 (`models/agent/eval_questions_new.yaml`) | agent v0 | task success {m['v0']['task_success']:.0%} "
+        f"(content {m['v0']['content_score']:.0%}, language {m['v0']['same_language']:.0%}) | task success "
+        f"{m['v1']['task_success']:.0%} (content {m['v1']['content_score']:.0%}, language {m['v1']['same_language']:.0%}) | "
+        f"{runs['v1']['model']}; v1 = language restated in code, run_scenario for every what-if, one 'exposed' count "
+        f"(>=1%), 'cane/beet sugar'; same LLM without tools: content {m['base']['content_score']:.0%}, language "
+        f"{m['base']['same_language']:.0%} |"
+    )
+    text = RESULTS.read_text(encoding="utf-8")
+    kept = [line for line in text.splitlines() if not line.startswith("| C10 agent v1")]
     RESULTS.write_text("\n".join(kept).rstrip("\n") + "\n" + row + "\n", encoding="utf-8")
 
 

@@ -15,7 +15,7 @@ for stack in FoodChainApp FoodChainData; do  # the app first: it uses the bucket
   aws cloudformation wait stack-delete-complete --stack-name "$stack" && echo "Deleted stack $stack"
 done
 
-for repo in foodchain-api foodchain-web; do  # stored images cost a little every month
+for repo in foodchain-api foodchain-web foodchain-ingest; do  # stored images cost a little every month
   aws ecr delete-repository --repository-name "$repo" --force >/dev/null 2>&1 && echo "Deleted ECR $repo" || true
 done
 

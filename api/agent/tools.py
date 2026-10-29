@@ -45,8 +45,9 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "list_commodities",
-            "description": "The commodities in scope, how many products are exposed to each, and whether the "
-                           "price pass-through model is reliable enough to estimate shelf-price impacts.",
+            "description": "The commodities in scope, how many products are exposed to each (>= 1% of the "
+                           "commodity), and whether the price pass-through model is reliable enough to estimate "
+                           "shelf-price impacts. Does not answer what-if questions: use run_scenario for those.",
             "parameters": {"type": "object", "properties": {}},
         },
     },
@@ -54,7 +55,8 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "run_scenario",
-            "description": "What-if: a permanent change of a commodity's world price (e.g. cocoa +40%). Returns the "
+            "description": "What-if: a permanent change of a commodity's world price (e.g. cocoa +40%). Call it for "
+                           "every question about a commodity price change. Returns the "
                            "estimated shelf-price change of its retail category after N months (only if the price "
                            "model is reliable), and the most exposed products with their exposure and estimated "
                            "price change.",
