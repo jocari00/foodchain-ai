@@ -14,4 +14,9 @@ echo "Uploading to s3://$BUCKET ..."
 aws s3 sync "$DATA/clean" "s3://$BUCKET/clean" --exclude "*" --include "*.parquet"
 aws s3 sync "$DATA/features" "s3://$BUCKET/features" --exclude "*" --include "*.parquet"
 aws s3 sync "$MODELS/passthrough/artifacts" "s3://$BUCKET/models/passthrough/artifacts"
-echo "Done."
+# Athena (Glue crawler) needs one folder per table: tables/<name>/<name>.parquet.
+for table in clean/off_spain clean/commodity_prices clean/hicp clean/hicp_eu features/exposure; do
+  name=$(basename "$table")
+  aws s3 cp "$DATA/$table.parquet" "s3://$BUCKET/tables/$name/$name.parquet" --only-show-errors
+done
+echo "Done. For Athena: aws glue start-crawler --name foodchain-tables (then query in the 'foodchain' workgroup)."

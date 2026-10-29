@@ -87,6 +87,21 @@ def test_step_limit_forces_a_final_answer_without_tools(client, fake_llm):
     assert calls[-1]["tools"] is None  # the last call cannot ask for more tools
 
 
+def test_step_limit_survives_a_provider_error_on_the_last_call(client, fake_llm, monkeypatch):
+    loop = {"content": None, "tool_calls": [tool_call("list_commodities", {})]}
+    script = [loop] * agent.MAX_STEPS
+
+    def chat(messages, tools=None):
+        if script:
+            return script.pop(0)
+        raise llm.LLMError("groq: LLM returned HTTP 400: Tool choice is none, but model called a tool")
+
+    monkeypatch.setattr(llm, "chat", chat)
+    r = client.post("/agent/chat", json={"message": "keep going"})
+    assert r.status_code == 200
+    assert r.json()["stopped"] == "step_limit" and r.json()["answer"] == agent.STEP_LIMIT_ANSWER
+
+
 def test_history_is_kept_and_trimmed(client, fake_llm):
     calls = fake_llm(answer("ok"))
     history = [{"role": "user", "content": f"turn {i}"} for i in range(15)]
@@ -94,7 +109,7 @@ def test_history_is_kept_and_trimmed(client, fake_llm):
     sent = calls[0]["messages"]
     assert sent[0]["role"] == "system"
     assert [m["content"] for m in sent[1:-1]] == [f"turn {i}" for i in range(5, 15)]
-    assert sent[-1]["content"] == "and now?"
+    assert sent[-1]["content"] == "and now?\n\n(Answer in English.)"
 
 
 def test_llm_unavailable_is_a_502(client, monkeypatch):
@@ -179,3 +194,21 @@ def test_both_providers_failing_is_one_error_with_both_reasons(two_providers, mo
         llm.chat([{"role": "user", "content": "hi"}])
     monkeypatch.setattr(config, "PROVIDER_KEYS", {"groq": "g-key"})  # no key → no fallback
     assert llm.targets() == [("groq", llm.PROVIDERS["groq"][1])]
+
+
+@pytest.mark.parametrize("message, reminder", [
+    ("What if cocoa rises 40%?", "(Answer in English.)"),
+    ("¿Qué pasa si el cacao sube un 40%?", "(Answer in Spanish.)"),
+    ("Si el café baja un 20%, cuánto baja el precio", "(Answer in Spanish.)"),
+])
+def test_answer_language_is_restated_next_to_the_question(client, fake_llm, message, reminder):
+    calls = fake_llm(answer("ok"))
+    agent.run(message)
+    last = calls[0]["messages"][-1]
+    assert last["role"] == "user" and last["content"] == f"{message}\n\n{reminder}"
+
+
+def test_no_language_reminder_without_a_clue(client, fake_llm):
+    calls = fake_llm(answer("ok"))
+    agent.run("Nocilla")
+    assert calls[0]["messages"][-1]["content"] == "Nocilla"

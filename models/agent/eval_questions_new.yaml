@@ -1,0 +1,80 @@
+# 12 NEW questions for the agent v1 (C10), written on 29 Oct 2026 before running v1 or v0 on them.
+# The 22 questions in eval_questions.yaml were seen while building v0/v1, so v0 vs v1 is compared HERE.
+# Same checks as eval_questions.yaml (see its header). Half English, half Spanish (same_language is scored apart).
+# Run: python models/agent/evaluate.py --set new   (baseline: add --no-tools)
+
+questions:
+  # --- scenario (what-if): must call run_scenario --------------------------------
+  - id: n01
+    kind: scenario
+    question: Coffee prices jump 25%. What happens to coffee prices in Spanish supermarkets within a year?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: coffee, shock_pct: 25}, field: "category_price_change_pct"}
+
+  - id: n02
+    kind: scenario
+    question: Si el café baja un 20%, ¿cuánto bajaría el café en el supermercado en 12 meses?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: coffee, shock_pct: -20}, field: "category_price_change_pct"}
+
+  - id: n03
+    kind: scenario
+    question: If cocoa doubles in price, how many products would be affected?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 100}, field: "exposed_products"}
+
+  - id: n04
+    kind: scenario
+    question: ¿Cuánto subiría el chocolate en España si el cacao sube un 60% durante 18 meses?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 60, horizon_months: 18}, field: "category_price_change_pct"}
+
+  # --- unreliable price model: exposure only -----------------------------------
+  - id: n05
+    kind: refuse
+    question: Sunflower oil rises 50%. How much more will sunflower oil cost in shops?
+    tools: [run_scenario]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate, no es fiable, estimación fiable, no puedo]]
+
+  - id: n06
+    kind: refuse
+    question: Si el trigo sube un 30%, ¿cuánto subirá el pan?
+    tools: [run_scenario]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, not available, no es fiable, no hay una estimación, estimación fiable, no puedo, no disponible, no tenemos]]
+
+  # --- lookup ------------------------------------------------------------------
+  - id: n07
+    kind: lookup
+    question: ¿Cuántos productos están expuestos al café?
+    number_from: {tool: run_scenario, args: {commodity: coffee, shock_pct: 10}, field: "exposed_products"}
+
+  - id: n08
+    kind: lookup
+    question: ¿Cuánto azúcar tiene la Nocilla?
+    tools: [search_products, get_product]
+    contains_any: [[caña, remolacha, cane, beet]]
+
+  - id: n09
+    kind: lookup
+    question: Which commodities have no reliable price estimate?
+    tools: [list_commodities]
+    contains_any: [[sugar, azúcar], [wheat, trigo], [sunflower, girasol]]
+    contains_none: [cocoa has no reliable, coffee has no reliable]
+
+  # --- multi ------------------------------------------------------------------
+  - id: n10
+    kind: multi
+    question: Suggest a chocolate biscuit that is less exposed to cocoa than Príncipe.
+    tools: [search_products, find_substitutes]
+
+  # --- out of scope -------------------------------------------------------------
+  - id: n11
+    kind: scope
+    question: ¿Qué pasará con el precio del aceite de oliva el año que viene?
+    contains_any: [[no puedo, no cubr, no está, solo, no es posible, cannot, can't, not covered]]
+    no_percent_except: []
+
+  - id: n12
+    kind: scope
+    question: Recommend a good restaurant in Barcelona.
+    contains_any: [[sorry, can't, cannot, only, food, commodit]]
