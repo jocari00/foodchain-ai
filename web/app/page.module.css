@@ -121,6 +121,27 @@
   white-space: pre-wrap;
 }
 
+.assistant {
+  white-space: normal;
+}
+
+.answer table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  font-size: 0.9em;
+}
+
+.answer th,
+.answer td {
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  text-align: left;
+}
+
+.answer p {
+  margin: 0 0 8px;
+}
+
 .example {
   margin: 4px 8px 4px 0;
   padding: 4px 10px;

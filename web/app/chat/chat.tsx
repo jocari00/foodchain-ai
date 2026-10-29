@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { AgentReply, AgentToolCall, ChatTurn } from "@/lib/api";
 import styles from "../page.module.css";
 
@@ -61,7 +63,14 @@ export default function Chat() {
       <ol className={styles.chat}>
         {messages.map((m, i) => (
           <li key={i} className={m.role === "user" ? styles.user : m.error ? styles.error : undefined}>
-            <div className={styles.answer}>{m.content}</div>
+            {/* The agent answers in Markdown (bold numbers, tables); the user's text is shown as typed. */}
+            <div className={m.role === "assistant" && !m.error ? `${styles.answer} ${styles.assistant}` : styles.answer}>
+              {m.role === "assistant" && !m.error ? (
+                <Markdown remarkPlugins={[remarkGfm]}>{m.content}</Markdown>
+              ) : (
+                m.content
+              )}
+            </div>
             {m.reply && <Trace reply={m.reply} />}
           </li>
         ))}
