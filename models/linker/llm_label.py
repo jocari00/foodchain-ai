@@ -71,21 +71,23 @@ def parse(content: str, n: int) -> list[str | None]:
     return [label if label in VALID else None for label in labels]
 
 
-def label(texts: list[str], batch: int, prompt: str) -> list[str | None]:
-    out = []
+def label(texts: list[str], batch: int, prompt: str) -> tuple[list[str | None], list[str | None]]:
+    """One label per text, and the model that gave it (the fallback provider's model if the main one failed)."""
+    out, models = [], []
     for start in range(0, len(texts), batch):
         chunk = texts[start:start + batch]
         numbered = "\n".join(f"{i}: {t}" for i, t in enumerate(chunk))
         try:
             reply = llm.chat([{"role": "system", "content": prompt}, {"role": "user", "content": numbered}])
-            labels = parse(reply["content"], len(chunk))
+            labels, model = parse(reply["content"], len(chunk)), reply["model"]
         except llm.LLMError as e:
             print(f"  batch {start // batch}: {e}")
-            labels = [None] * len(chunk)
+            labels, model = [None] * len(chunk), None
         out += labels
+        models += [model] * len(chunk)
         done = sum(x is not None for x in out)
         print(f"  {min(start + batch, len(texts))}/{len(texts)} texts, {done} labelled", flush=True)
-    return out
+    return out, models
 
 
 def main():
@@ -112,8 +114,8 @@ def main():
 
     for name, texts in [("linker_train", train_texts), ("linker_test_llm", test_texts)]:
         print(f"{name}: labelling {len(texts)} texts with {llm.model_name()}")
-        labels = label(texts, args.batch, prompt)
-        result = pd.DataFrame({"text": texts, "commodity": labels, "llm_model": llm.model_name()})
+        labels, models = label(texts, args.batch, prompt)
+        result = pd.DataFrame({"text": texts, "commodity": labels, "llm_model": models})
         missing = result.commodity.isna().sum()
         result = result.dropna(subset=["commodity"])
         out = storage.path("features", f"{name}.parquet")
