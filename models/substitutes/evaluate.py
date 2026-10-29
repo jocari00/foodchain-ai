@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SHEET = ROOT / "data" / "labels" / "substitutes_check.csv"
 KEY = Path(__file__).resolve().parent / "check_key.csv"
 RESULTS = ROOT / "docs" / "RESULTS.md"
+CHECKED_BY = "Claude Opus 5.5, not by people"  # who filled `sensible` (29 Oct); change if people recheck it
 NAMES = {"ours": "ours", "closest_nutrition": "same category, closest nutrition",
          "random": "same category, random product"}
 
@@ -71,8 +72,8 @@ def write_results(table: pd.DataFrame):
     others = "; ".join(f"{NAMES[m]}: P@5 {r.precision_at_5:.0%}, exposure −{r.exposure_drop_pp:.1f} pts"
                        for m, r in baselines.iterrows())
     row = (
-        f"| Substitute finder v0 | Less-exposed alternatives to a product | {int(ours.products)} hand-checked "
-        f"products × top 5 (`data/labels/substitutes_check.csv`) | {NAMES[best]} | "
+        f"| Substitute finder v0 | Less-exposed alternatives to a product | {int(ours.products)} products "
+        f"× top 5 checked by {CHECKED_BY} (`data/labels/substitutes_check.csv`) | {NAMES[best]} | "
         f"P@5 {baselines.loc[best].precision_at_5:.0%} | P@5 {ours.precision_at_5:.0%}, exposure "
         f"−{ours.exposure_drop_pp:.1f} pts, coverage {ours.coverage:.0%} | blind check; {others} |"
     )

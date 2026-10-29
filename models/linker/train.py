@@ -44,6 +44,7 @@ import storage  # noqa: E402
 ENCODER = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 CLASSES = ["cocoa", "coffee", "sugar", "wheat", "sunflower_oil", "none"]
 TEST_SHEET = ROOT / "data" / "labels" / "linker_test.csv"
+LABELLED_BY = "Claude Opus 5.5, not by people"  # who labelled TEST_SHEET (29 Oct); change if people relabel it
 RESULTS = ROOT / "docs" / "RESULTS.md"
 MODELS_DIR = os.getenv("MODELS_DIR", "./models").rstrip("/")
 OUT_DIR = Path(MODELS_DIR) / "linker"
@@ -161,7 +162,7 @@ def write_results(scores: dict, n_test: int, n_train: int):
     names = {"keyword_text": "keyword rules (text)", "keyword_text_id": "keyword rules (text + OFF id)",
              "llm": "LLM labeller"}
     others = "; ".join(f"{names[k]} {v:.3f}" for k, v in baselines.items())
-    row = (f"| C1 linker v0 | Ingredient text → commodity (6 classes) | {n_test} hand-labelled ingredients "
+    row = (f"| C1 linker v0 | Ingredient text → commodity (6 classes) | {n_test} ingredients labelled by {LABELLED_BY} "
            f"(`data/labels/linker_test.csv`) | {names[best]} | macro F1 {baselines[best]:.3f} | "
            f"macro F1 {scores['model']:.3f} | hybrid: keyword rules, then MiniLM embeddings + logistic regression "
            f"when confident (p≥{THRESHOLD}); "
