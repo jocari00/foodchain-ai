@@ -1,6 +1,7 @@
 """Substitute finder on a hand-built category: the right answers are known."""
 
 import duckdb
+import pandas as pd
 import pytest
 
 from models.substitutes import finder
@@ -73,3 +74,8 @@ def test_not_exposed_unknown_and_least_exposed(con):
 
 def test_product_without_categories(con):
     assert "Not enough similar products" in finder.find(con, "nocat", "cocoa")["note"]
+
+
+def test_distance_is_zero_when_no_nutrient_varies():
+    pool = pd.DataFrame({n: [1.0, 1.0] for n in finder.NUTRIENTS})
+    assert finder.nutrition_distance(pool, pool.iloc[0]).tolist() == [0.0, 0.0]

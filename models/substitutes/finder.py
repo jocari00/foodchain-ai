@@ -116,5 +116,7 @@ def nutrition_distance(pool: pd.DataFrame, target: pd.Series) -> pd.Series:
         if not spread or pd.isna(spread):
             continue
         squared.append(((pool[n] - target[n]) / spread) ** 2)
+    if not squared:  # no nutrient varies within the category: every candidate is equally close
+        return pd.Series(0.0, index=pool.index)
     # A nutrient missing for a candidate does not count against it (mean over the ones it has).
     return pd.concat(squared, axis=1).mean(axis=1, skipna=True) ** 0.5
