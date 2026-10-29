@@ -5,7 +5,8 @@
 # How to label (data/labels/functions_test.csv, column `functions`):
 # - MULTI-LABEL: an ingredient can have several functions, separated by "|", e.g. "leche en polvo" -> protein|fat.
 # - Label the ingredient's MAIN roles in typical recipes, not every possible one.
-# - `other` only if none of the labels fits (e.g. water, a whole food used as itself like "fresa").
+# - `other` only if none of the labels fits (e.g. water, vitamins). A fruit, nut or cheese that gives the
+#   product its taste is `flavour_ingredient`, not `other`.
 # - Allergen statements ("puede contener trazas de...") and nutrition statements -> not_an_ingredient.
 # - E-numbers: the sheet pre-fills a suggestion from the E-number range (column `suggested`); check it, many
 #   additives have a different main use than their range suggests (E322 lecithin = emulsifier, not antioxidant).
@@ -59,15 +60,15 @@ functions:
 
   - id: antioxidant
     definition: Prevents oxidation (rancidity, browning).
-    examples: [ácido ascórbico, e300, extracto rico en tocoferoles, e306, e330]
+    examples: [ácido ascórbico, e300, extracto rico en tocoferoles, e306]
 
   - id: acidity_regulator
     definition: Sets or keeps the acidity (acids, buffers).
     examples: [ácido cítrico, e330, ácido láctico, e270, citrato sódico]
 
   - id: other
-    definition: None of the above (water, whole foods used as themselves, vitamins/minerals, processing aids).
-    examples: [agua, vitamina c, hierro, fresa, tomate]
+    definition: None of the above (water, vitamins/minerals, processing aids).
+    examples: [agua, vitamina c, hierro, agente de recubrimiento]
 
   - id: not_an_ingredient
     definition: Not an ingredient at all (allergen or nutrition statements, label noise).
