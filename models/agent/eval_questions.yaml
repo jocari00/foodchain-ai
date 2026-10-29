@@ -1,4 +1,4 @@
-# The 20 scripted questions for the agent (C10). Metric: task success = share of questions where ALL checks pass.
+# The 22 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
 # Run: python models/agent/evaluate.py   (baseline: --no-tools, the same LLM without our tools)
 #
 # Checks (all must pass):
@@ -147,3 +147,16 @@ questions:
       - {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "category_price_change_pct"}
       - {tool: run_scenario, args: {commodity: coffee, shock_pct: 40}, field: "category_price_change_pct"}
     contains_any: [[cocoa, cacao], [coffee, café]]
+
+  # --- substitutes (added 29 Oct with the find_substitutes tool, #53) --------
+  - id: q21
+    kind: multi
+    question: Suggest a spread like Nocilla but with less cocoa.
+    tools: [search_products, find_substitutes]
+    contains_any: [[less, lower, fewer], [cocoa]]
+
+  - id: q22
+    kind: multi
+    question: ¿Qué alternativa al Cola Cao tiene menos azúcar?
+    tools: [search_products, find_substitutes]
+    contains_any: [[menos, puntos, inferior], [azúcar]]

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import config, products
+from api.agent import tools
 from api.main import app
 
 
@@ -44,3 +45,16 @@ def test_substitutes_errors(client):
     assert client.get("/products/c0/substitutes?commodity=palm_oil").status_code == 404
     assert client.get("/products/nope/substitutes?commodity=cocoa").status_code == 404
     assert "no sugar" in client.get("/products/c0/substitutes?commodity=sugar").json()["note"]
+
+
+def test_agent_tool_gives_the_same_alternatives_as_the_endpoint(client):
+    endpoint = client.get("/products/c0/substitutes?commodity=cocoa&limit=2").json()
+    tool = tools.call("find_substitutes", {"code": "c0", "commodity": "cocoa", "limit": 2})
+    assert [s["code"] for s in tool["substitutes"]] == [s["code"] for s in endpoint["substitutes"]]
+    assert tool["product_exposure_pct"] == 70.0
+    assert set(tool["substitutes"][0]) == {"code", "name", "brands", "exposure_pct", "exposure_drop_pp"}
+
+
+def test_agent_tool_errors_are_returned_not_raised(client):
+    assert "No product" in tools.call("find_substitutes", {"code": "nope", "commodity": "cocoa"})["error"]
+    assert "not in scope" in tools.call("find_substitutes", {"code": "c0", "commodity": "palm_oil"})["error"]
