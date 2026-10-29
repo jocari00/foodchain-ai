@@ -50,6 +50,9 @@ docker run -d --name fc-web --network fcnet --read-only --tmpfs /tmp -p 8080:808
    ```
    If `cdk deploy` complains about bootstrapping: `npx aws-cdk@2 synth` then
    `aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json`.
+   With the data outside the repo, set `DATA_DIR` / `MODELS_DIR` first (the script reads them, like `.env`).
+   LLM keys from `.env` to Secrets Manager (the API Lambda reads `foodchain/llm-api-keys`; keys never printed):
+   `python infra/put_llm_secret.py`
 3. Images, then the app (the push script prints the exact deploy command with the image tag):
    ```bash
    bash infra/push_images.sh

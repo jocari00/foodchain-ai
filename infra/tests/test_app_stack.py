@@ -41,6 +41,15 @@ def test_api_reads_s3_and_web_points_to_api_url():
     })
 
 
+def test_llm_keys_come_from_secrets_manager_not_the_template():
+    t = template()
+    t.has_resource_properties("AWS::Lambda::Function", {
+        "Environment": {"Variables": Match.object_like({"LLM_SECRET_NAME": "foodchain/llm-api-keys"})},
+    })
+    text = str(t.to_json())
+    assert "API_KEY" not in text
+
+
 def test_learner_lab_no_iam_no_custom_resources():
     types = {r["Type"] for r in template().to_json()["Resources"].values()}
     forbidden = {t for t in types if t.startswith("AWS::IAM::") or t.startswith("Custom::")}

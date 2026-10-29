@@ -14,6 +14,7 @@ from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
 API_REPO, WEB_REPO = "foodchain-api", "foodchain-web"
+LLM_SECRET_NAME = "foodchain/llm-api-keys"  # created once by hand (infra/README.md), never in code
 
 
 class AppStack(Stack):
@@ -41,6 +42,8 @@ class AppStack(Stack):
             "MODELS_DIR": f"s3://{bucket.bucket_name}/models",
             "CORS_ORIGINS": "*",                    # the web app calls the API server-side; no browser calls
             "LLM_PROVIDER": "groq",
+            "LLM_FALLBACK_PROVIDER": "gemini",
+            "LLM_SECRET_NAME": LLM_SECRET_NAME,     # LabRole reads it; the keys never appear in the template
             "LLM_CACHE_DIR": "/tmp/llm-cache",      # only /tmp is writable on Lambda
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
