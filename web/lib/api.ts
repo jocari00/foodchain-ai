@@ -113,3 +113,27 @@ export async function runScenario(commodity: string, shockPct: number): Promise<
 export function signedPct(value: number): string {
   return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
 }
+
+export type Substitute = {
+  code: string;
+  name: string | null;
+  brands: string | null;
+  exposure_pct: number;
+  exposure_drop_pp: number;
+  nutrition_distance: number;
+};
+
+export type Substitutes = {
+  code: string;
+  commodity: string;
+  exposure_pct: number;
+  category: string | null;
+  substitutes: Substitute[];
+  note: string | null;
+};
+
+export function getSubstitutes(code: string, commodity: string): Promise<Substitutes | null> {
+  return getJson<Substitutes>(
+    `/products/${encodeURIComponent(code)}/substitutes?commodity=${encodeURIComponent(commodity)}&limit=5`,
+  );
+}

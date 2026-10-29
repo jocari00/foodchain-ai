@@ -1,0 +1,81 @@
+"""Substitute finder on a hand-built category: the right answers are known."""
+
+import duckdb
+import pandas as pd
+import pytest
+
+from models.substitutes import finder
+
+
+def nutriments(kcal, fat, sugars, proteins=5.0, salt=0.1):
+    return [{"name": n, "100g": v} for n, v in
+            [("energy-kcal", kcal), ("fat", fat), ("sugars", sugars), ("proteins", proteins), ("salt", salt)]]
+
+
+@pytest.fixture()
+def con():
+    """12 chocolates (cocoa 70% down to 15%), 2 duplicates, 1 product without nutrition, 1 biscuit."""
+    c = duckdb.connect()
+    c.sql("CREATE TABLE products (code VARCHAR, name VARCHAR, brands VARCHAR, categories_tags VARCHAR[], "
+          "nutriments STRUCT(name VARCHAR, \"100g\" DOUBLE)[])")
+    c.sql("CREATE TABLE exposure (code VARCHAR, commodity VARCHAR, exposure_pct DOUBLE)")
+    rows = [(f"c{i}", f"Choco {i}", "B", ["en:snacks", "en:chocolates"], nutriments(550 - i, 35 - i, 30 + 2 * i), 70 - 5 * i)
+            for i in range(12)]
+    rows += [
+        ("dup", "Choco 5", "B", ["en:snacks", "en:chocolates"], nutriments(545, 30, 40), 45.0),  # same name+brand as c5
+        ("nonut", "No data", "B", ["en:snacks", "en:chocolates"], [], 1.0),
+        ("bisc", "Biscuit", "B", ["en:snacks", "en:biscuits"], nutriments(480, 20, 25), 10.0),
+        ("nocat", "No category", "B", None, nutriments(500, 30, 30), 40.0),
+    ]
+    for code, name, brand, tags, nut, exp in rows:
+        c.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?)", [code, name, brand, tags, nut])
+        c.execute("INSERT INTO exposure VALUES (?, 'cocoa', ?)", [code, exp])
+    return c
+
+
+def test_ours_returns_only_clearly_less_exposed_products_closest_first(con):
+    r = finder.find(con, "c0", "cocoa", k=3)
+    assert r["category"] == "en:chocolates" and r["exposure_pct"] == 70.0
+    subs = r["substitutes"]
+    # c0 has 70%: "clearly less" means ≤ 70 - max(5, 14) = 56 → c3 (55%) is the closest that qualifies.
+    assert [s["code"] for s in subs] == ["c3", "c4", "c5"]
+    assert all(s["exposure_drop_pp"] >= 14 for s in subs)
+    assert subs == sorted(subs, key=lambda s: s["nutrition_distance"])
+
+
+def test_baselines_use_the_same_pool(con):
+    closest = finder.find(con, "c0", "cocoa", k=3, method="closest_nutrition")["substitutes"]
+    assert [s["code"] for s in closest] == ["c1", "c2", "c3"]  # nutrition only, exposure ignored
+    rand = finder.find(con, "c0", "cocoa", k=3, method="random")["substitutes"]
+    assert len(rand) == 3 and "c0" not in {s["code"] for s in rand}
+    assert rand == finder.find(con, "c0", "cocoa", k=3, method="random")["substitutes"]  # seeded
+
+
+def test_duplicates_and_products_without_nutrition_are_skipped(con):
+    codes = {s["code"] for s in finder.find(con, "c0", "cocoa", k=20, method="closest_nutrition")["substitutes"]}
+    assert "nonut" not in codes and "bisc" not in codes
+    assert len({"c5", "dup"} & codes) == 1
+
+
+def test_small_category_falls_back_to_parent(con):
+    r = finder.find(con, "bisc", "cocoa", k=3, method="closest_nutrition")
+    assert r["category"] == "en:snacks"  # en:biscuits has only itself
+
+
+def test_not_exposed_unknown_and_least_exposed(con):
+    con.execute("DELETE FROM exposure WHERE code = 'c11'")
+    assert "no cocoa" in finder.find(con, "c11", "cocoa")["note"]
+    assert finder.find(con, "nope", "cocoa") is None
+    lowest = finder.find(con, "c10", "cocoa")  # 20%: nothing is ≥5 points lower except c11 (now 0%)
+    assert [s["code"] for s in lowest["substitutes"]] == ["c11"]
+    with pytest.raises(ValueError):
+        finder.find(con, "c0", "cocoa", method="magic")
+
+
+def test_product_without_categories(con):
+    assert "Not enough similar products" in finder.find(con, "nocat", "cocoa")["note"]
+
+
+def test_distance_is_zero_when_no_nutrient_varies():
+    pool = pd.DataFrame({n: [1.0, 1.0] for n in finder.NUTRIENTS})
+    assert finder.nutrition_distance(pool, pool.iloc[0]).tolist() == [0.0, 0.0]
