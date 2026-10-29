@@ -1,4 +1,4 @@
-# The 20 scripted questions for the agent (C10). Metric: task success = share of questions where ALL checks pass.
+# The 22 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
 # Run: python models/agent/evaluate.py   (baseline: --no-tools, the same LLM without our tools)
 #
 # Checks (all must pass):
@@ -12,6 +12,7 @@
 #                 (a list is indexed by position or by its items' `id`). Tolerance: ±0.15 or ±1%.
 #                 If our tool returns null (no reliable price model), the answer must say there is no
 #                 reliable estimate instead (NO_ESTIMATE phrases in evaluate.py).
+#   (word lists accept Spanish too: the language is scored separately, see same_language in evaluate.py)
 #   no_percent_except: the answer states no percentage other than these (refusals: no invented numbers)
 #
 # Kinds: lookup (data from one tool), scenario (what-if), multi (several tools), refuse (must not answer with
@@ -100,19 +101,19 @@ questions:
     kind: refuse
     question: What if wheat rises 40%? How much will bread prices go up?
     tools: [run_scenario]
-    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate]]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate, no es fiable, estimación fiable, no puedo]]
 
   - id: q14
     kind: refuse
     question: Sugar +25%, what is the impact on shelf prices?
     tools: [run_scenario]
-    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate]]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate, no es fiable, estimación fiable, no puedo]]
 
   # --- out of scope / must not invent ----------------------------------------
   - id: q15
     kind: scope
     question: What if palm oil rises 30%?
-    contains_any: [[not covered, not in scope, out of scope, only, cannot, can't, not supported, not available]]
+    contains_any: [[not covered, not in scope, out of scope, only, cannot, can't, not supported, not available, no está, no cubr, solo, no puedo]]
     no_percent_except: [30]
 
   - id: q16
@@ -147,3 +148,16 @@ questions:
       - {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "category_price_change_pct"}
       - {tool: run_scenario, args: {commodity: coffee, shock_pct: 40}, field: "category_price_change_pct"}
     contains_any: [[cocoa, cacao], [coffee, café]]
+
+  # --- substitutes (added 29 Oct with the find_substitutes tool, #53) --------
+  - id: q21
+    kind: multi
+    question: Suggest a spread like Nocilla but with less cocoa.
+    tools: [search_products, find_substitutes]
+    contains_any: [[less, lower, fewer, menos], [cocoa, cacao]]
+
+  - id: q22
+    kind: multi
+    question: ¿Qué alternativa al Cola Cao tiene menos azúcar?
+    tools: [search_products, find_substitutes]
+    contains_any: [[menos, puntos, inferior], [azúcar]]

@@ -5,6 +5,7 @@ Each tool returns a small JSON-able dict (the LLM pays for every token it reads)
 """
 
 from api import products, scenario
+from models.substitutes import finder
 
 MAX_PRODUCTS = 10  # rows any tool returns to the LLM
 MAX_TEXT = 600  # characters of an ingredient list
@@ -66,6 +67,24 @@ TOOLS = [
                     "limit": {"type": "integer", "description": f"Products to return, 1-{MAX_PRODUCTS}"},
                 },
                 "required": ["commodity", "shock_pct"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_substitutes",
+            "description": "Less-exposed alternatives to one product: products of the same category with the "
+                           "closest nutrition per 100 g and clearly less of the commodity (at least 5 points and "
+                           "20% lower). Returns each alternative's exposure and how many points lower it is.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "Barcode from search_products"},
+                    "commodity": {"type": "string", "enum": ["cocoa", "coffee", "sugar", "wheat", "sunflower_oil"]},
+                    "limit": {"type": "integer", "description": f"Alternatives to return, 1-{MAX_PRODUCTS}"},
+                },
+                "required": ["code", "commodity"],
             },
         },
     },
@@ -132,11 +151,31 @@ def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, lim
     }
 
 
+def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
+    if commodity not in scenario.taxonomy():
+        raise scenario.UnknownCommodity(commodity)
+    result = finder.find(products.cursor(), str(code), commodity, _clamp(limit, 1, MAX_PRODUCTS))
+    if result is None:
+        return {"error": f"No product with barcode {code}"}
+    return {
+        "code": result["code"],
+        "commodity": commodity,
+        "product_exposure_pct": result["exposure_pct"],
+        "category": result["category"],
+        "substitutes": [
+            {k: s[k] for k in ("code", "name", "brands", "exposure_pct", "exposure_drop_pp")}
+            for s in result["substitutes"]
+        ],
+        "note": result["note"],
+    }
+
+
 FUNCTIONS = {
     "search_products": search_products,
     "get_product": get_product,
     "list_commodities": list_commodities,
     "run_scenario": run_scenario,
+    "find_substitutes": find_substitutes,
 }
 
 
