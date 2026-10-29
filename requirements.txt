@@ -17,3 +17,8 @@ httpx>=0.28
 mlflow-skinny>=2.10
 numpy>=1.26
 matplotlib>=3.8
+# Linker (C1). CPU-only torch is much smaller:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.0
+scikit-learn>=1.4
+joblib>=1.3
