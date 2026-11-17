@@ -13,6 +13,7 @@ import aws_cdk as cdk
 
 from stacks.app_stack import AppStack
 from stacks.data_stack import DataStack
+from stacks.pipeline_stack import PipelineStack
 
 app = cdk.App()
 
@@ -36,6 +37,18 @@ AppStack(
     synthesizer=cdk.BootstraplessSynthesizer(),
     env=env,
     description="FoodChain AI: API + web front end on Lambda (container images, function URLs)",
+)
+# Validated price refresh (Step Functions). Optional: -c alert_email=... -c pipeline_schedule=on
+PipelineStack(
+    app,
+    "FoodChainPipeline",
+    bucket=data.bucket,
+    image_tag=app.node.try_get_context("image_tag") or "latest",
+    alert_email=app.node.try_get_context("alert_email"),
+    schedule_enabled=app.node.try_get_context("pipeline_schedule") == "on",
+    synthesizer=cdk.BootstraplessSynthesizer(),
+    env=env,
+    description="FoodChain AI: validated price refresh (Step Functions, SNS alerts)",
 )
 cdk.Tags.of(app).add("project", "foodchain-ai")
 
