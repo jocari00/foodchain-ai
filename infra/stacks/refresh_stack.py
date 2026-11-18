@@ -15,7 +15,7 @@ Learner Lab rules (docs/PLAN.md → "Learner Lab constraints"):
   output). Then enable it with `-c off_schedule=on`.
 """
 
-from aws_cdk import CfnOutput, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, RemovalPolicy, Stack, Token
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_ecs as ecs
@@ -30,6 +30,14 @@ OFF_REPO = "foodchain-off"
 
 
 class RefreshStack(Stack):
+    @property
+    def availability_zones(self) -> list[str]:
+        """Two named AZs instead of a lookup. With lab credentials the account is known, and CDK would then
+        look the AZs up at synth time (through a bootstrap role we don't have); without that lookup the
+        template gets placeholder "dummy1a" subnets that fail to deploy."""
+        region = "us-east-1" if Token.is_unresolved(self.region) else self.region
+        return [f"{region}a", f"{region}b"]
+
     def __init__(self, scope: Construct, construct_id: str, *, bucket: s3.IBucket, image_tag: str,
                  schedule_enabled: bool = False, **kwargs):
         super().__init__(scope, construct_id, **kwargs)

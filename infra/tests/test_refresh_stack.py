@@ -1,6 +1,7 @@
 """Checks on the FoodChainRefresh template (no AWS account needed)."""
 
 import json
+from pathlib import Path
 
 import aws_cdk as cdk
 from aws_cdk.assertions import Match, Template
@@ -42,6 +43,21 @@ def test_no_nat_gateway_and_task_gets_a_public_ip():
             "NetworkConfiguration": {"AwsVpcConfiguration": Match.object_like({"AssignPublicIp": "ENABLED"})},
         }),
     })]})
+
+
+def test_synth_with_a_real_account_needs_no_az_lookup():
+    # With lab credentials the account is concrete; a VPC with max_azs would then need a context lookup.
+    app = cdk.App()
+    env = cdk.Environment(account="123456789012", region="us-east-1")
+    data = DataStack(app, "Data", synthesizer=cdk.BootstraplessSynthesizer(), env=env)
+    RefreshStack(app, "Refresh", bucket=data.bucket, image_tag="abc123",
+                 synthesizer=cdk.BootstraplessSynthesizer(), env=env)
+    assembly = app.synth()
+    manifest = json.loads((Path(assembly.directory) / "manifest.json").read_text())
+    assert not manifest.get("missing"), manifest.get("missing")
+    resources = assembly.get_stack_by_name("Refresh").template["Resources"].values()
+    azs = sorted(r["Properties"]["AvailabilityZone"] for r in resources if r["Type"] == "AWS::EC2::Subnet")
+    assert azs == ["us-east-1a", "us-east-1b"]
 
 
 def test_task_runs_the_off_image_on_s3_with_2_vcpu_8_gb():
