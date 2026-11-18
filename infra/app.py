@@ -14,6 +14,7 @@ import aws_cdk as cdk
 from stacks.app_stack import AppStack
 from stacks.data_stack import DataStack
 from stacks.pipeline_stack import PipelineStack
+from stacks.refresh_stack import RefreshStack
 
 app = cdk.App()
 
@@ -49,6 +50,17 @@ PipelineStack(
     synthesizer=cdk.BootstraplessSynthesizer(),
     env=env,
     description="FoodChain AI: validated price refresh (Step Functions, SNS alerts)",
+)
+# Weekly Open Food Facts refresh (Fargate task). Optional: -c off_schedule=on (after one run by hand).
+RefreshStack(
+    app,
+    "FoodChainRefresh",
+    bucket=data.bucket,
+    image_tag=app.node.try_get_context("image_tag") or "latest",
+    schedule_enabled=app.node.try_get_context("off_schedule") == "on",
+    synthesizer=cdk.BootstraplessSynthesizer(),
+    env=env,
+    description="FoodChain AI: weekly Open Food Facts refresh (ECS Fargate task)",
 )
 cdk.Tags.of(app).add("project", "foodchain-ai")
 
