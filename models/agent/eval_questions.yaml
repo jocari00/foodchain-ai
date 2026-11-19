@@ -1,4 +1,4 @@
-# The 22 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
+# The 24 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes; q23-q24 with similar_flavor) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
 # Run: python models/agent/evaluate.py   (baseline: --no-tools, the same LLM without our tools)
 #
 # Checks (all must pass):
@@ -161,3 +161,16 @@ questions:
     question: ¿Qué alternativa al Cola Cao tiene menos azúcar?
     tools: [search_products, find_substitutes]
     contains_any: [[menos, puntos, inferior], [azúcar]]
+
+  # --- flavor (added 19 Nov with the similar_flavor tool, C8) -----------------
+  - id: q23
+    kind: lookup
+    question: Which ingredient tastes most like cinnamon, if I need to replace it in a recipe?
+    tools: [similar_flavor]
+    contains_any: [[cassia]]
+
+  - id: q24
+    kind: lookup
+    question: ¿Puedo cambiar el aceite de girasol por otro aceite sin que cambie el sabor?
+    tools: [similar_flavor]
+    contains_any: [[neutro, neutral, sin sabor, apenas sabor, no cambia, no cambiará]]

@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/scenario", label: "Price shocks" },
   { href: "/search", label: "Products" },
   { href: "/risk", label: "Harvest risk" },
+  { href: "/copilot", label: "Reformulate" },
   { href: "/chat", label: "Ask" },
 ];
 
