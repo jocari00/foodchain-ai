@@ -33,8 +33,9 @@ _ctx: R.Context | None = None
 _lock = threading.Lock()
 
 CAVEATS = [
-    "Nutrition is estimated from per-ingredient profiles learned on Open Food Facts, not measured: the Nutri-Score "
-    "change is a difference between two estimates.",
+    "Nutrition is estimated from per-ingredient profiles learned on Open Food Facts, not measured. On held-out products "
+    "the grade computed from the estimated nutrients equals the grade from the real nutrients only 45% of the time, so "
+    "read the Nutri-Score change as a direction and a relative gain, not as a new letter grade.",
     "Flavour similarity (C8) and the Ingredient BERT plausibility (C7) are not checked in v0; plausibility is how often "
     "the ingredients appear together in OFF products.",
     "Swaps come from a small hand-written table. A proposal is a suggestion to test, not a validated recipe.",
@@ -153,7 +154,7 @@ def reformulate(req: ReformulateRequest):
                      "exposure_pct": round(problem.base_exposure, 1) if commodity else None,
                      "share_without_nutrient_profile_pct": round(100 * unknown, 1)},
         "reformulations": results,
-        "checks": {"functions_kept": True, "plausibility": "ingredient co-occurrence (PMI)", "flavour_checked": False,
+        "checks": {"grade_is_indicative": True, "functions_kept": True, "plausibility": "ingredient co-occurrence (PMI)", "flavour_checked": False,
                    "bert_checked": False},
         "caveats": CAVEATS,
         "note": None if results else "No reformulation passed every constraint and improved the goal for this product.",

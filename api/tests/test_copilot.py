@@ -57,7 +57,8 @@ def test_reformulation_improves_the_goal_keeps_functions_and_says_what_it_did_no
     assert all(best["constraints"].values()) and best["changes"] and "function" in best["why"]
     assert abs(sum(i["share_pct"] for i in best["recipe"]) - 100) < 1.0
     assert body["checks"]["flavour_checked"] is False and body["checks"]["bert_checked"] is False
-    assert len(body["caveats"]) == 3
+    assert len(body["caveats"]) == 3 and "not as a new letter grade" in body["caveats"][0]
+    assert body["checks"]["grade_is_indicative"] is True
 
 
 def test_exposure_goal_defaults_to_the_most_exposed_commodity_and_cuts_a_chosen_one(client):

@@ -14,6 +14,12 @@ searches the recipes; the Copilot UI calls it through `POST /copilot/reformulate
 | Tables | `context.py` | Builds the optimizer context from `features/ingredient_nutrients`, `ingredient_pairs`, `ingredient_tokens` (and the C6 `ingredient_functions`). No torch or scipy at serving time. |
 | Evaluation | `evaluate.py` | GA vs random search on held-out products: % of products with a valid reformulation that really improves the goal. |
 
+## Results (full data, run by Jordi's Claude Code; held-out products, CPU)
+- **Nutrient model** (52,602 recipes; 4,945 held-out products, 1,015 tokens), MAE against a mean baseline: energy 84 vs 172 kcal, fat 6.6 vs 13.2 g, saturated fat 2.6 vs 5.2 g, carbohydrates 12.4 vs 26.7 g, sugars 5.8 vs 13.3 g, fibre 2.1 vs 3.4 g, protein 3.8 vs 6.4 g, **salt 1.72 vs 1.79 g (barely better)**. The Nutri-Score grade from estimated nutrients equals the grade from real nutrients **only 45% of the time**.
+- **Nutri-Score implementation:** agrees with OFF's own grade 74.5% (n=28,891).
+- **GA vs random search** (200 products, 2,000 evaluations each): valid improved outputs 94% vs 92% (Nutri-Score goal), 97% vs 98% (exposure), 97% vs 97% (both): **no real difference in pass rate**. Gain: +7.95 vs +5.88 Nutri-Score points (Nutri-Score goal), +9.87 vs +6.69 points and 9.4 vs 7.0 pp exposure cut (both goals). On the exposure goal the GA adds nothing: the swap table does the work.
+- **How to read it:** gains are inside the estimated-nutrition model, so show a direction and a relative gain, not a new letter grade.
+
 ## What v0 does NOT do (said in every API answer)
 - **Nutrition is estimated**, not measured: "points gained" is a difference between two estimates.
 - **No C7 Ingredient BERT score:** the API Lambda has no torch, so plausibility is ingredient co-occurrence (PMI). A BERT scorer fits the same slot (`recipe.plausibility`) once its scores can be precomputed.
