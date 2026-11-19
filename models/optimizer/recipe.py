@@ -30,6 +30,7 @@ class Context:
     commodity: dict[str, str | None] = field(default_factory=dict)
     pmi: dict[tuple[str, str], float] = field(default_factory=dict)
     substitutes: dict[str, list[str]] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=dict)  # a readable name per token (for the API's answers)
 
     def __post_init__(self):
         self.index = {t: i for i, t in enumerate(self.tokens)}

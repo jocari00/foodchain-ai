@@ -1,0 +1,84 @@
+"""POST /copilot/reformulate on a synthetic product and nutrient tables (no real data)."""
+
+import json
+
+import duckdb
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from api import config, copilot, products
+from api.main import app
+from models.optimizer.tests.test_optimizer import NUTRIENTS, PROFILE, TOKENS
+
+
+def ingredient(token, pct):
+    return {"id": token, "text": token.split(":")[1].replace("-", " "), "percent": None, "percent_estimate": pct,
+            "ingredients": None}
+
+
+def product(code, items):
+    return {"code": code, "product_name": [{"lang": "main", "text": f"Product {code}"}], "brands": "B",
+            "categories_tags": ["en:biscuits"], "ingredients_text": [{"lang": "main", "text": "x"}],
+            "ingredients": json.dumps([ingredient(t, p) for t, p in items]),
+            "nutriments": [{"name": "energy-kcal", "100g": 450.0}, {"name": "sugars", "100g": 30.0}],
+            "nutriscore_grade": "d", "nova_group": 4}
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    (tmp_path / "clean").mkdir()
+    (tmp_path / "features").mkdir()
+    con = duckdb.connect()
+    rows = [product("1111111", [("en:wheat-flour", 40), ("en:sugar", 30), ("en:palm-oil", 20), ("en:cocoa", 8), ("en:salt", 2)]),
+            product("2222222", [("en:sugar", 100)])]
+    con.register("frame", pd.DataFrame(rows))
+    con.sql(f"COPY frame TO '{(tmp_path / 'clean' / 'off_spain.parquet').as_posix()}' (FORMAT parquet)")
+    profile = pd.DataFrame({"token": TOKENS, **{n: [float(PROFILE[t][i]) for t in TOKENS] for i, n in enumerate(NUTRIENTS)}})
+    con.register("profile", profile)
+    con.sql(f"COPY profile TO '{(tmp_path / 'features' / 'ingredient_nutrients.parquet').as_posix()}' (FORMAT parquet)")
+    pairs = pd.DataFrame([(a, b, 0.5) for a in TOKENS for b in TOKENS if a < b], columns=["a", "b", "pmi"])
+    con.register("pairs", pairs)
+    con.sql(f"COPY pairs TO '{(tmp_path / 'features' / 'ingredient_pairs.parquet').as_posix()}' (FORMAT parquet)")
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
+    products.reset()
+    copilot.reset()
+    yield TestClient(app)
+    products.reset()
+    copilot.reset()
+
+
+def test_reformulation_improves_the_goal_keeps_functions_and_says_what_it_did_not_check(client):
+    body = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "nutriscore"}).json()
+    assert body["goal"] == "nutriscore" and body["original"]["nutri_points"] is not None
+    assert body["reformulations"], body
+    best = body["reformulations"][0]
+    assert best["points_gained"] >= 1 and best["nutri_points"] < body["original"]["nutri_points"]
+    assert all(best["constraints"].values()) and best["changes"] and "function" in best["why"]
+    assert abs(sum(i["share_pct"] for i in best["recipe"]) - 100) < 1.0
+    assert body["checks"]["flavour_checked"] is False and body["checks"]["bert_checked"] is False
+    assert len(body["caveats"]) == 3
+
+
+def test_exposure_goal_defaults_to_the_most_exposed_commodity_and_cuts_a_chosen_one(client):
+    default = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "exposure"}).json()
+    assert default["commodity"] == "wheat"  # 40% wheat flour beats 30% sugar
+    chosen = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "exposure", "commodity": "sugar"}).json()
+    assert chosen["commodity"] == "sugar" and chosen["reformulations"][0]["exposure_cut_pp"] >= 5
+
+def test_the_answer_is_deterministic(client):
+    request = {"code": "1111111", "goal": "both", "max_results": 2}
+    assert client.post("/copilot/reformulate", json=request).json() == client.post("/copilot/reformulate", json=request).json()
+
+
+def test_errors(client, tmp_path):
+    assert client.post("/copilot/reformulate", json={"code": "9999999"}).status_code == 404
+    assert client.post("/copilot/reformulate", json={"code": "2222222"}).status_code == 422  # one ingredient only
+    assert client.post("/copilot/reformulate", json={"code": "1111111", "goal": "cheaper"}).status_code == 422
+    assert client.post("/copilot/reformulate", json={"code": "1111111", "max_results": 9}).status_code == 422
+
+
+def test_without_the_tables_the_endpoint_says_503(client, tmp_path):
+    (tmp_path / "features" / "ingredient_nutrients.parquet").unlink()
+    copilot.reset()
+    assert client.post("/copilot/reformulate", json={"code": "1111111"}).status_code == 503

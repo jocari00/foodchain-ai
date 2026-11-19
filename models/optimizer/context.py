@@ -99,9 +99,10 @@ def build_context(tokens: list[str], profiles: dict, texts: dict[str, str], func
     import commodity_rules
     from models.functions import rules
 
-    functions, commodity = {}, {}
+    functions, commodity, names = {}, {}, {}
     for token in tokens:
         text = str(texts.get(token) or token_text(token))
+        names[token] = text
         functions[token] = functions_by_text.get(text.lower()) or set(rules.predict(text))
         commodity[token] = commodity_rules.link(text, token)
     return R.Context(tokens, profiles, functions, commodity, pmi, substitution_table(set(tokens)))
