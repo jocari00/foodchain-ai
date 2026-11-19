@@ -37,6 +37,19 @@ docker run -d --name fc-web --network fcnet --read-only --tmpfs /tmp -p 8080:808
 # open http://localhost:8080
 ```
 
+## One command
+
+```bash
+bash infra/deploy.sh                 # fresh lab credentials in ~/.aws/credentials; data built locally (step 0 below)
+bash infra/deploy.sh --tag <tag>     # images already pushed: skip the Docker builds
+bash infra/status.sh                 # read-only: stacks, Lambda state and why, images in ECR, URLs, latest errors
+bash infra/teardown.sh               # remove everything
+```
+`deploy.sh` does steps 1–4 below in order (synth → `FoodChainData` → upload data → LLM secret → push images →
+`FoodChainApp`, then `FoodChainPipeline` / `FoodChainRefresh` if they exist), prints the URLs and checks that the
+API answers. It's safe to re-run. Options: `ALERT_EMAIL=you@example.com`, `SKIP_DATA=1`, `SKIP_SECRET=1`.
+Works in any teammate's Learner Lab, so a second copy of the demo is one command away.
+
 ## Deploy (demo account owner; ~15 min the first time)
 
 0. Build the data and the model locally (`python data/off_spain.py`, `ingredients.py`, `exposure.py`,
