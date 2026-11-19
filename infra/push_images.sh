@@ -25,7 +25,7 @@ build() {
   fi
 }
 
-for name in api web ingest; do
+for name in api web ingest off; do  # off: Fargate OFF refresh (data/off.Dockerfile)
   repo="foodchain-$name"
   aws ecr describe-repositories --region "$REGION" --repository-names "$repo" >/dev/null 2>&1 \
     || aws ecr create-repository --region "$REGION" --repository-name "$repo" >/dev/null
@@ -33,6 +33,8 @@ for name in api web ingest; do
 
   if [ "$name" = api ]; then
     build -f api/Dockerfile -t "$REGISTRY/$repo:$TAG" .
+  elif [ "$name" = off ]; then
+    build -f data/off.Dockerfile -t "$REGISTRY/$repo:$TAG" .
   elif [ "$name" = ingest ]; then
     build -f data/Dockerfile -t "$REGISTRY/$repo:$TAG" .
   else

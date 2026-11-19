@@ -10,12 +10,12 @@ BUCKET=$(aws cloudformation describe-stacks --stack-name FoodChainData \
 echo "Emptying s3://$BUCKET ..."
 aws s3 rm "s3://$BUCKET" --recursive
 # CloudFormation, not `cdk destroy`: CDK's deploy roles need iam:PassRole, which Learner Lab denies.
-for stack in FoodChainPipeline FoodChainApp FoodChainData; do  # the bucket last: the others use it
+for stack in FoodChainPipeline FoodChainApp FoodChainRefresh FoodChainData; do  # the bucket last: the others use it
   aws cloudformation delete-stack --stack-name "$stack"
   aws cloudformation wait stack-delete-complete --stack-name "$stack" && echo "Deleted stack $stack"
 done
 
-for repo in foodchain-api foodchain-web foodchain-ingest; do  # stored images cost a little every month
+for repo in foodchain-api foodchain-web foodchain-ingest foodchain-off; do  # stored images cost a little every month
   aws ecr delete-repository --repository-name "$repo" --force >/dev/null 2>&1 && echo "Deleted ECR $repo" || true
 done
 
