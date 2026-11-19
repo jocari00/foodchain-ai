@@ -30,8 +30,11 @@ python models/functions/train.py     # cross-validation, final model on all 300,
 Outputs: `${MODELS_DIR}/functions/classifier.joblib` and `metrics.json` (per-label F1 and counts). The model weights are
 not committed.
 
+## API (for the Copilot C9)
+`GET /ingredients/functions?text=lecitina de soja&text=azúcar` (1 to 50 texts) -> `{results: [{text, functions, source}]}` (`api/functions.py`). `source` is `table` (the hybrid, scored in batch for every known ingredient by `python models/functions/classify.py` into `features/ingredient_functions.parquet`) or `rules` (keyword rules + E-number ranges, for texts not in the table or when the table has not been built). The API container has no torch, so it never runs the embeddings model itself; run `train.py` then `classify.py` wherever the data is, and upload the table with the other features.
+
 ## Limits of v0
 - 300 labels from one labeller; rare labels are noisy.
 - The keyword rules read their examples from the YAML, which the labeller also saw: the rules baseline is slightly
   optimistic on the common words.
-- No API endpoint or agent tool yet (to do, with the Coders).
+- No agent tool yet (to do, with the Coders).
