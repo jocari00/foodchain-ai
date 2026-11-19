@@ -7,12 +7,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api import config, products, scenario, watchlist
+from api import config, functions, products, scenario, watchlist
 from api.agent import agent, llm
 from models.substitutes import finder
 
 app = FastAPI(title="FoodChain AI API")
 app.include_router(watchlist.router)  # POST/GET/DELETE /watchlist (#67)
+app.include_router(functions.router)  # GET /ingredients/functions (C6, #72)
 
 app.add_middleware(
     CORSMiddleware,
