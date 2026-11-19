@@ -130,8 +130,8 @@ Defined as code with AWS CDK (Python) in four stacks: `FoodChainData`, `FoodChai
 | Infrastructure as code | ✅ | CDK synth + CloudFormation |
 | SNS e-mail alerts | ⏳ #62 | Topic + alarm action built; the e-mail subscription must be confirmed by hand |
 | Step Functions publish workflow (validate → publish, keep last good version) | ⏳ #62 | Deploy pending |
-| SQS + dead-letter queue | ❌ | |
-| DynamoDB (watchlists, published version) | ❌ | |
+| SQS + dead-letter queue | ⏳ #70 | Alert queue, DLQ after 3 tries + alarm; deploy pending |
+| DynamoDB (watchlists, published version) | ⏳ #70 | Watchlist table (on-demand, TTL); deploy pending |
 | API Gateway + Cognito | ❌ | Function URLs instead; Cognito is not in our lab's service list |
 | ECS Fargate weekly product refresh | ⏳ #63 | Deploy pending; also validates before publishing |
 | SageMaker training jobs | ❌ | Models trained locally (small, CPU) |
@@ -148,6 +148,12 @@ Defined as code with AWS CDK (Python) in four stacks: `FoodChainData`, `FoodChai
 - **Partial data is worse than old data:** both refresh pipelines write to `staging/` first and publish only
   after checks. A real run proved this matters: the checks caught a rule mismatch before anything went live.
 - **Scope:** 7 of the 14 proposed items are deployed, and 3 more (Step Functions, SNS, Fargate) are built and
-  tested but not deployed. Not done: SQS + dead-letter queue, DynamoDB, API Gateway + Cognito, SageMaker.
+  tested but not deployed. DynamoDB and SQS + dead-letter queue are built and tested in #70 (watchlist alerts).
+  Not done: API Gateway + Cognito, SageMaker.
+- **No authentication on the API:** the function URLs are public, so anyone with the API URL can list or delete
+  any subscriber's watchlist entries by e-mail (`/watchlist`). Acceptable for a demo with fake addresses, but not
+  for real users. Outside the lab we would put API Gateway with a Cognito authorizer in front of the API (each user
+  only sees their own watches), or at least send a signed unsubscribe link instead of a public DELETE. Cognito
+  is not in our lab's service list.
 - **Team coordination with several AI agents:** every teammate's Claude Code posts claims on one GitHub issue
   (#60) before touching files, so two agents never edit the same file at once.
