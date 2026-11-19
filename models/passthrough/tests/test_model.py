@@ -28,6 +28,13 @@ def test_fit_recovers_true_coefficients():
     assert (m.r, m.f, m.intercept) == pytest.approx((TRUE["r"], TRUE["f"], TRUE["intercept"]), abs=1e-9)
 
 
+def test_pooled_fit_recovers_shared_coefficients():
+    # Two countries driven by the same equation; lags must not run from the end of one country into the next.
+    m = fit([synthetic(seed=1), synthetic(n=120, seed=2)], lags=2, commodity="x")
+    assert m.b == pytest.approx(TRUE["b"], abs=1e-9)
+    assert (m.r, m.f, m.intercept) == pytest.approx((TRUE["r"], TRUE["f"], TRUE["intercept"]), abs=1e-9)
+
+
 def test_one_step_prediction_is_exact_without_noise():
     df = synthetic()
     m = fit(df, lags=2, commodity="x")

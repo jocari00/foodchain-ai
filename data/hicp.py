@@ -3,6 +3,8 @@
 Source: Eurostat `prc_hicp_minr` (ECOICOP ver.2, monthly, 2015 = 100) for Spain and EU27,
 plus item weights `prc_hicp_iw` to derive a sunflower-oil proxy (see `derive_excluding`).
 Output: ${DATA_DIR}/clean/hicp.parquet
+        ${DATA_DIR}/clean/hicp_eu.parquet (same columns; the commodity indices + food total for every EU member
+        state, to pool the pass-through regression over countries)
         columns: date, geo, coicop, label, commodity, index, is_derived
         "Retail price indices" section of docs/DATA_REPORT.md
 
@@ -19,9 +21,12 @@ from report_utils import write_section
 from sources import load_eurostat
 
 OUT = storage.path("clean", "hicp.parquet")
+OUT_EU = storage.path("clean", "hicp_eu.parquet")
 TAXONOMY = Path("data/taxonomy/commodities.yaml")
 
 GEOS = ["ES", "EU27_2020"]
+EU_MEMBERS = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT",
+              "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"]
 FOOD = "CP011"  # Food total: control series for the pass-through model
 VEG_OILS, OLIVE_OIL = "CP01151", "CP011513"
 DERIVED_CODE = "CP01151_EXCL_CP011513"  # Vegetable oils excluding olive oil (sunflower proxy)
@@ -54,14 +59,9 @@ def derive_excluding(total: pd.Series, part: pd.Series, w_total: pd.Series, w_pa
     return s / s[s.index.year == 2015].mean() * 100
 
 
-def main():
-    taxonomy = yaml.safe_load(TAXONOMY.read_text(encoding="utf-8"))["commodities"]
-    code_to_commodity = {
-        c["prices"]["hicp"]["code"]: c["id"] for c in taxonomy if c["prices"]["hicp"]["code"] != "derived"
-    }
-    codes = sorted(set(code_to_commodity) | {FOOD, VEG_OILS, OLIVE_OIL})
-
-    raw = load_eurostat("prc_hicp_minr", geo=GEOS, unit="I15", coicop18=codes)
+def indices(geos: list[str], codes: list[str], code_to_commodity: dict[str, str]) -> pd.DataFrame:
+    """Monthly HICP indices (2015 = 100) for these countries and ECOICOP codes, as a long table."""
+    raw = load_eurostat("prc_hicp_minr", geo=geos, unit="I15", coicop18=codes)
     df = pd.DataFrame(
         {
             "date": pd.to_datetime(raw["time"], format="%Y-%m"),
@@ -73,6 +73,17 @@ def main():
     )
     df["commodity"] = df["coicop"].map(code_to_commodity)
     df["is_derived"] = False
+    return df
+
+
+def main():
+    taxonomy = yaml.safe_load(TAXONOMY.read_text(encoding="utf-8"))["commodities"]
+    code_to_commodity = {
+        c["prices"]["hicp"]["code"]: c["id"] for c in taxonomy if c["prices"]["hicp"]["code"] != "derived"
+    }
+    codes = sorted(set(code_to_commodity) | {FOOD, VEG_OILS, OLIVE_OIL})
+
+    df = indices(GEOS, codes, code_to_commodity)
 
     # Sunflower-oil proxy for Spain: vegetable oils excluding olive oil.
     weights = load_eurostat("prc_hicp_iw", geo="ES", coicop18=[VEG_OILS, OLIVE_OIL])
@@ -93,6 +104,9 @@ def main():
     df = pd.concat([df, derived], ignore_index=True).sort_values(["geo", "coicop", "date"])
 
     storage.write_parquet(df, OUT)
+    eu = indices(EU_MEMBERS, sorted(set(code_to_commodity) | {FOOD}), code_to_commodity)
+    storage.write_parquet(eu, OUT_EU)
+    print(f"Wrote {OUT_EU} ({len(eu):,} rows, {eu['geo'].nunique()} countries)")
 
     # --- Coverage report -------------------------------------------------------------
     def change(s, start, end):

@@ -1,0 +1,200 @@
+"""The agent's tools: thin wrappers around the same code the API endpoints use.
+
+Each tool returns a small JSON-able dict (the LLM pays for every token it reads). Failures are returned as
+{"error": "..."} instead of raised, so the agent can read them and tell the user, instead of crashing.
+"""
+
+from api import products, scenario
+from models.substitutes import finder
+
+MAX_PRODUCTS = 10  # rows any tool returns to the LLM
+MAX_TEXT = 600  # characters of an ingredient list
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "search_products",
+            "description": "Find food products sold in Spain by name or brand (e.g. 'nocilla', 'chocolate negro'). "
+                           "Returns barcode, name, brand, category and Nutri-Score.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Text contained in the product name or brand"},
+                    "limit": {"type": "integer", "description": f"Max results, 1-{MAX_PRODUCTS}"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_product",
+            "description": "Details of one product by barcode: ingredient list, category, Nutri-Score and its "
+                           "exposure to each commodity (% of the product made from cocoa, coffee, sugar, wheat "
+                           "or sunflower oil).",
+            "parameters": {
+                "type": "object",
+                "properties": {"code": {"type": "string", "description": "Barcode from search_products"}},
+                "required": ["code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_commodities",
+            "description": "The commodities in scope, how many products are exposed to each (>= 1% of the "
+                           "commodity), and whether the price pass-through model is reliable enough to estimate "
+                           "shelf-price impacts. Does not answer what-if questions: use run_scenario for those.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_scenario",
+            "description": "What-if: a permanent change of a commodity's world price (e.g. cocoa +40%). Call it for "
+                           "every question about a commodity price change. Returns the "
+                           "estimated shelf-price change of its retail category after N months (only if the price "
+                           "model is reliable), and the most exposed products with their exposure and estimated "
+                           "price change.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "commodity": {"type": "string", "enum": ["cocoa", "coffee", "sugar", "wheat", "sunflower_oil"]},
+                    "shock_pct": {"type": "number", "description": "World price change in %, -90 to 500"},
+                    "horizon_months": {"type": "integer", "description": "Months after the shock, 0-24 (default 12)"},
+                    "limit": {"type": "integer", "description": f"Products to return, 1-{MAX_PRODUCTS}"},
+                },
+                "required": ["commodity", "shock_pct"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_substitutes",
+            "description": "Less-exposed alternatives to one product: products of the same category with the "
+                           "closest nutrition per 100 g and clearly less of the commodity (at least 5 points and "
+                           "20% lower). Returns each alternative's exposure and how many points lower it is.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "Barcode from search_products"},
+                    "commodity": {"type": "string", "enum": ["cocoa", "coffee", "sugar", "wheat", "sunflower_oil"]},
+                    "limit": {"type": "integer", "description": f"Alternatives to return, 1-{MAX_PRODUCTS}"},
+                },
+                "required": ["code", "commodity"],
+            },
+        },
+    },
+]
+
+
+def search_products(query: str, limit: int = 5) -> dict:
+    if len(query.strip()) < 2:
+        return {"error": "query must have at least 2 characters"}
+    results = products.search_products(query.strip(), _clamp(limit, 1, MAX_PRODUCTS))
+    return {"query": query, "results": results, "note": None if results else "No product matches this text."}
+
+
+def get_product(code: str) -> dict:
+    product = products.get_product(str(code))
+    if product is None:
+        return {"error": f"No product with barcode {code}"}
+    exposure = products.cursor().execute(
+        "SELECT commodity, round(exposure_pct, 1)::DOUBLE, round(declared_share, 2)::DOUBLE "
+        "FROM exposure WHERE code = $code ORDER BY exposure_pct DESC",
+        {"code": str(code)},
+    ).fetchall()
+    text = product["ingredients_text"] or ""
+    return {
+        "code": product["code"],
+        "name": product["name"],
+        "brands": product["brands"],
+        "category": product["categories"][-1] if product["categories"] else None,
+        "nutriscore": product["nutriscore"],
+        "ingredients_text": text[:MAX_TEXT] + ("…" if len(text) > MAX_TEXT else ""),
+        "commodity_exposure": [
+            {"commodity": c, "exposure_pct": pct, "share_backed_by_declared_pct": share}
+            for c, pct, share in exposure
+        ],
+        "note": None if exposure else "None of the five commodities in scope was found in its ingredients.",
+    }
+
+
+def list_commodities() -> dict:
+    return {"commodities": scenario.list_commodities()}
+
+
+def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, limit: int = 5) -> dict:
+    if not -90 <= float(shock_pct) <= 500:
+        return {"error": "shock_pct must be between -90 and 500"}
+    result = scenario.run_scenario(
+        commodity, float(shock_pct), _clamp(horizon_months, 0, 24), _clamp(limit, 1, MAX_PRODUCTS)
+    )
+    category = result["category"]
+    return {
+        "commodity": result["commodity"],
+        "shock_pct": result["shock_pct"],
+        "horizon_months": result["horizon_months"],
+        "retail_category": category["label"],
+        "price_model_reliable": category["price_model_reliable"],
+        "category_price_change_pct": category["impact_pct"],
+        "typical_exposure_pct": category["typical_exposure_pct"],
+        "exposed_products": result["exposed_products"],
+        "most_exposed": [
+            {k: p[k] for k in ("code", "name", "brands", "exposure_pct", "estimated_price_change_pct")}
+            for p in result["products"]
+        ],
+        "note": result["note"],
+    }
+
+
+def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
+    if commodity not in scenario.taxonomy():
+        raise scenario.UnknownCommodity(commodity)
+    result = finder.find(products.cursor(), str(code), commodity, _clamp(limit, 1, MAX_PRODUCTS))
+    if result is None:
+        return {"error": f"No product with barcode {code}"}
+    return {
+        "code": result["code"],
+        "commodity": commodity,
+        "product_exposure_pct": result["exposure_pct"],
+        "category": result["category"],
+        "substitutes": [
+            {k: s[k] for k in ("code", "name", "brands", "exposure_pct", "exposure_drop_pp")}
+            for s in result["substitutes"]
+        ],
+        "note": result["note"],
+    }
+
+
+FUNCTIONS = {
+    "search_products": search_products,
+    "get_product": get_product,
+    "list_commodities": list_commodities,
+    "run_scenario": run_scenario,
+    "find_substitutes": find_substitutes,
+}
+
+
+def call(name: str, args: dict) -> dict:
+    """Run one tool. Never raises: problems come back as {"error": ...} for the agent to explain."""
+    if name not in FUNCTIONS:
+        return {"error": f"Unknown tool {name!r}. Available: {sorted(FUNCTIONS)}"}
+    try:
+        return FUNCTIONS[name](**args)
+    except scenario.UnknownCommodity:
+        return {"error": f"Commodity {args.get('commodity')!r} is not in scope. "
+                         "In scope: cocoa, coffee, sugar, wheat, sunflower_oil."}
+    except products.DataNotAvailable as e:
+        return {"error": f"Product data is not available on the server: {e}"}
+    except (TypeError, ValueError) as e:
+        return {"error": f"Bad arguments for {name}: {e}"}
+
+
+def _clamp(value, low: int, high: int) -> int:
+    return max(low, min(high, int(value)))

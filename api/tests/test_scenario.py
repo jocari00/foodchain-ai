@@ -102,3 +102,12 @@ def test_missing_model_file_means_not_reliable(client, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODELS_DIR", str(tmp_path / "nowhere"))
     r = client.post("/scenario", json={"commodity": "cocoa", "shock_pct": 40}).json()
     assert r["category"]["impact_pct"] is None
+
+
+def test_commodities_and_scenario_count_exposed_products_the_same_way(client):
+    # The sugar fixture product has 0.5% sugar: below the 1% floor in both (v0 counted it in /commodities only).
+    c = {x["id"]: x for x in client.get("/commodities").json()["commodities"]}
+    for commodity in ("cocoa", "sugar"):
+        r = client.post("/scenario", json={"commodity": commodity, "shock_pct": 10}).json()
+        assert c[commodity]["exposed_products"] == r["exposed_products"]
+    assert c["sugar"]["exposed_products"] == 0

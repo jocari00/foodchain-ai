@@ -3,9 +3,13 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from api import config, products, scenario
+from api.agent import agent, llm
+from models.substitutes import finder
 
 app = FastAPI(title="FoodChain AI API")
 
@@ -49,6 +53,20 @@ def get_product(code: str):
     return product
 
 
+@app.get("/products/{code}/substitutes")
+def get_substitutes(code: str, commodity: str = "cocoa", limit: int = Query(5, ge=1, le=20)):
+    """Less-exposed alternatives: same category, closest nutrition, clearly lower exposure to `commodity`."""
+    if commodity not in scenario.taxonomy():
+        raise HTTPException(status_code=404, detail=f"Unknown commodity {commodity!r}")
+    try:
+        result = finder.find(products.cursor(), code, commodity, limit)
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No product with code {code}")
+    return result
+
+
 class ScenarioRequest(BaseModel):
     commodity: str = Field(examples=["cocoa"])
     shock_pct: float = Field(ge=-90, le=500, description="Permanent change of the world price, in %")
@@ -74,3 +92,22 @@ def run_scenario(req: ScenarioRequest):
         raise HTTPException(status_code=404, detail=f"Unknown commodity {req.commodity!r}")
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000, examples=["What if cocoa rises 40%?"])
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/agent/chat")
+def agent_chat(req: ChatRequest):
+    """The LLM agent (C10): answer + every tool call it made (tool, arguments, result)."""
+    try:
+        return agent.run(req.message, [t.model_dump() for t in req.history])
+    except llm.LLMError as e:
+        raise HTTPException(status_code=502, detail=f"The language model is unavailable: {e}")
