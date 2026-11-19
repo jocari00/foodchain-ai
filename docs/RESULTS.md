@@ -1,7 +1,5 @@
 # Results
-
 One row per final model (model-eval skill). Scores on held-out data only.
-
 | Model | Task | Test set | Baseline | Baseline score | Our score | Notes |
 |---|---|---|---|---|---|---|
 | C10 agent v0 | Answer buyer questions by calling our models as tools | 22 scripted questions (`models/agent/eval_questions.yaml`) | same LLM, no tools | content 36% | task success 82% (content 100%) | openai/gpt-oss-120b; numbers checked against our own tools; by kind: lookup 5/5, multi 5/5, refuse 1/3, scenario 4/6, scope 3/3; answers in the question's language: agent 68%, baseline 77% |
@@ -15,3 +13,4 @@ One row per final model (model-eval skill). Scores on held-out data only.
 | C10 agent v1 | Answer buyer questions by calling our models as tools | 12 NEW questions written before running v0/v1 (`models/agent/eval_questions_new.yaml`) | agent v0 | task success 50% (content 75%, language 92%) | task success 75% (content 100%, language 100%) | openai/gpt-oss-120b; v1 = language restated in code, run_scenario for every what-if, one 'exposed' count (>=1%), 'cane/beet sugar'; same LLM without tools: content 17%, language 83% |
 | C2 % estimator v0 | % of the product a top-level ingredient represents | 12,130 declared ingredients in 5,336 held-out products (`models/pct_estimator/test_codes.txt`) | position rule | MAE 9.29 pp | MAE 6.91 pp, 62% within 5 pp | gradient-boosted trees on position, ingredient, category, nutrition; never sees declared % or OFF's estimate (OFF's estimate is computed from the declared values, so it is not a fair baseline) |
 | C4 shock detector v0 | Bad cocoa harvest next year (CIV, GHA) | rolling origin 2000–2024: 50 country-years, 6 bad | persistence | AUC 0.75 | AUC 0.70 | logistic regression on El Niño, rainfall, temperature, last harvest; tiny sample (few bad years, clustered): treat as indicative |
+| C7 Ingredient BERT v0 | Predict a masked ingredient in a product's ingredient list | 9,455 masked tokens in 5,244 held-out products (split by product, seed 8) | bigram (best baseline) | top-1 15.1%, top-5 34.4% | top-1 21.6%, top-5 42.5% | BERT from scratch (2 layers, hidden 128, 5,041 ingredient tokens, max length 64), 5 epochs, 10.8 min on CPU (local run on the full `clean/ingredients.parquet`, not yet on SageMaker); 42,072 training products; baselines: unigram top-1 4.7%, top-5 14.7%; bigram top-1 15.1%, top-5 34.4%; the loss was still falling at epoch 5 |

@@ -11,6 +11,7 @@ import os
 
 import aws_cdk as cdk
 
+from stacks.alerts_stack import AlertsStack
 from stacks.app_stack import AppStack
 from stacks.data_stack import DataStack
 from stacks.pipeline_stack import PipelineStack
@@ -61,6 +62,17 @@ RefreshStack(
     synthesizer=cdk.BootstraplessSynthesizer(),
     env=env,
     description="FoodChain AI: weekly Open Food Facts refresh (ECS Fargate task)",
+)
+# Watchlist alerts (DynamoDB + SQS with DLQ), run after each published price refresh. Optional: -c alerts_email=...
+AlertsStack(
+    app,
+    "FoodChainAlerts",
+    bucket=data.bucket,
+    image_tag=app.node.try_get_context("image_tag") or "latest",
+    alerts_email=app.node.try_get_context("alerts_email"),
+    synthesizer=cdk.BootstraplessSynthesizer(),
+    env=env,
+    description="FoodChain AI: watchlist alerts (DynamoDB, SQS + dead-letter queue, SNS)",
 )
 cdk.Tags.of(app).add("project", "foodchain-ai")
 

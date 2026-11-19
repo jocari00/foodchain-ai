@@ -17,6 +17,7 @@ the scripts in `data/` can rebuild). Plan and constraints: `docs/PLAN.md` → "C
 | `FoodChainData` | S3 data lake: private, encrypted, SSL only; `raw/` expires after 90 days; prefixes `raw/ clean/ features/ models/`. Outputs `BucketName`, `LabRoleArn` |
 | `FoodChainApp` | **API** (`api/Dockerfile`, 2 GB) and **web front end** (`web/Dockerfile`, 1 GB) as Lambda container images, each with a public **function URL**. Outputs `ApiUrl`, `WebUrl` |
 | `FoodChainPipeline` | **Validated price refresh**: Step Functions workflow ingest → validate → publish (only valid data replaces the live tables), 2 retries per step, **SNS alert** + CloudWatch alarm when a run is not published. Monthly schedule created **disabled** until tested. Outputs `StateMachineArn`, `AlertTopicArn` |
+| `FoodChainAlerts` | **Watchlist alerts**: DynamoDB table `foodchain-watchlist` (on-demand, TTL), SQS queue `foodchain-alerts` with a **dead-letter queue** (3 tries, kept 14 days, alarm), two Lambdas (`data/alerts_lambda.py`, `foodchain-ingest` image) run after each published price refresh, SNS e-mail topic. Outputs `WatchlistTable`, `AlertsQueueUrl`, `AlertTopicArn` |
 
 ## Check it without an AWS account
 
@@ -90,6 +91,21 @@ aws stepfunctions start-execution --state-machine-arn <StateMachineArn output>  
 ```
 Locally, the same three steps: `python data/pipeline_lambda.py`. Once it has run fine on AWS, switch the monthly
 schedule over: synth with `-c pipeline_schedule=on` and remove `MonthlyIngest` from `FoodChainApp`.
+
+## Watchlist alerts (DynamoDB + SQS)
+
+Users watch a commodity with a threshold (`POST /watchlist`, e.g. cocoa +10% month on month). Each time the price
+refresh (`FoodChainPipeline`) succeeds, an EventBridge rule runs `check_watchlists`, which queues one SQS message per
+crossed threshold; `send_alerts` publishes them to the SNS topic. A message that fails 3 times lands in the DLQ and
+raises an alarm. Same image as the ingest Lambda, so no extra image to push.
+
+```bash
+# after FoodChainPipeline; add -c alerts_email=you@example.com for e-mail alerts (confirm the e-mail AWS sends)
+cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+aws cloudformation deploy --stack-name FoodChainAlerts --template-file cdk.out/FoodChainAlerts.template.json
+aws lambda invoke --function-name <CheckWatchlistsFunction output> out.json && cat out.json   # a check by hand
+```
+The API needs `WATCHLIST_TABLE=foodchain-watchlist` in its environment for `/watchlist` (503 without it).
 
 ## Tear down (after a demo, or if credit runs low)
 

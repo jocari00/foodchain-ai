@@ -19,7 +19,7 @@ TAG="" ; PUSH=1
 if [ "${1:-}" = "--tag" ]; then TAG=${2:?usage: deploy.sh --tag <tag>}; PUSH=0; fi
 TAG=${TAG:-$(git rev-parse --short HEAD)}
 # Deploy order: the bucket first (the others import it), then the app, then the optional pipelines.
-STACKS=(FoodChainData FoodChainApp FoodChainPipeline FoodChainRefresh)
+STACKS=(FoodChainData FoodChainApp FoodChainPipeline FoodChainAlerts FoodChainRefresh)
 
 step() { echo; echo "=== $*"; }
 output() {  # output <stack> <key>
