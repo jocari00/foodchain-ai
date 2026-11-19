@@ -96,6 +96,7 @@ def test_entry_point_end_to_end_with_a_fake_encoder(tmp_path):
     import subprocess
     import sys
 
+    import duckdb
     import pandas as pd
 
     code, inputs, model, fake = (tmp_path / n for n in ("code", "input", "model", "fake"))
@@ -115,12 +116,15 @@ def test_entry_point_end_to_end_with_a_fake_encoder(tmp_path):
 
     sheet = pd.read_csv(code / "data" / "labels" / "linker_test.csv").dropna(subset=["commodity"])
     labelled = sheet.assign(commodity=sheet.commodity.astype(str).str.strip())
-    labelled[["text", "commodity"]].to_parquet(inputs / "features" / "linker_train.parquet")
-    labelled[["text", "commodity"]].rename(columns={"commodity": "commodity"}).to_parquet(
-        inputs / "features" / "linker_test_llm.parquet")
-    pd.DataFrame({"text": labelled.text, "top_ingredient_id": None}).to_parquet(
-        inputs / "clean" / "unique_ingredients.parquet")
+    def write_parquet(df, path):  # DuckDB, not DataFrame.to_parquet(): pyarrow is not in our requirements
+        con = duckdb.connect()
+        con.register("frame", df)
+        con.sql(f"COPY frame TO '{path.as_posix()}' (FORMAT PARQUET)")
 
+    write_parquet(labelled[["text", "commodity"]], inputs / "features" / "linker_train.parquet")
+    write_parquet(labelled[["text", "commodity"]], inputs / "features" / "linker_test_llm.parquet")
+    write_parquet(pd.DataFrame({"text": labelled.text, "top_ingredient_id": ""}),
+                  inputs / "clean" / "unique_ingredients.parquet")
     env = {**os.environ, "SM_INPUT_DATA_DIR": str(inputs), "SM_MODEL_DIR": str(model),
            "PYTHONPATH": str(fake), "MLFLOW_TRACKING_URI": f"file:{tmp_path / 'mlruns'}"}
     run = subprocess.run([sys.executable, str(code / "sagemaker_entry.py")], cwd=code, env=env,
