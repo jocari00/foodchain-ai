@@ -258,3 +258,10 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   white-space: pre-wrap; }
 .chat-input { max-width: none; position: sticky; bottom: 16px; }
 .gauge { max-width: 260px; margin: 4px auto 0; }
+
+/* ---- Copilot: the recipe bar (the whole product at 100%) ---- */
+.recipe { display: flex; height: 44px; width: 100%; overflow: hidden; border-radius: var(--radius-tag); }
+.recipe-seg { display: flex; align-items: center; padding: 0 8px; min-width: 0; color: #fff; font-size: 0.8rem; font-weight: 600;
+  border-right: 2px solid var(--surface); white-space: nowrap; overflow: hidden; }
+.recipe-seg:last-child { border-right: 0; }
+.recipe-seg span { overflow: hidden; text-overflow: ellipsis; }

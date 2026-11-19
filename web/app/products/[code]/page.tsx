@@ -96,6 +96,7 @@ export default async function ProductPage(props: PageProps<"/products/[code]">) 
             {product.nova_group && <span className="pill">NOVA {product.nova_group}</span>}
             <span className="fine">Barcode {product.code}</span>
           </div>
+          <Link className="btn" href={`/copilot?code=${product.code}`} style={{ alignSelf: "flex-start" }}>Reformulate this product</Link>
         </div>
 
         <div className="stack">
