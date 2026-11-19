@@ -14,6 +14,7 @@ echo "Uploading to s3://$BUCKET ..."
 aws s3 sync "$DATA/clean" "s3://$BUCKET/clean" --exclude "*" --include "*.parquet"
 aws s3 sync "$DATA/features" "s3://$BUCKET/features" --exclude "*" --include "*.parquet"
 aws s3 sync "$MODELS/passthrough/artifacts" "s3://$BUCKET/models/passthrough/artifacts"
+aws s3 sync "$MODELS/shock_detector/artifacts" "s3://$BUCKET/models/shock_detector/artifacts"   # C4 risk (GET /risk)
 # Athena (Glue crawler) needs one folder per table: tables/<name>/<name>.parquet.
 for table in clean/off_spain clean/commodity_prices clean/hicp clean/hicp_eu features/exposure; do
   name=$(basename "$table")
