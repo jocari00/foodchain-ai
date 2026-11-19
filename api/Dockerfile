@@ -20,6 +20,7 @@ RUN mkdir -p $HOME && python -c "import duckdb; duckdb.sql('INSTALL httpfs; INST
 COPY api/ api/
 COPY models/__init__.py models/__init__.py
 COPY models/passthrough/__init__.py models/passthrough/model.py models/passthrough/
+COPY models/substitutes/__init__.py models/substitutes/finder.py models/substitutes/
 COPY data/taxonomy/commodities.yaml data/taxonomy/commodities.yaml
 
 ENV PORT=8080 AWS_LWA_READINESS_CHECK_PATH=/health

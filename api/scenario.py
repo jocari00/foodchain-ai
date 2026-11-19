@@ -20,6 +20,7 @@ from api import config, products
 from models.passthrough.model import PassThrough, impulse_response
 
 TAXONOMY = Path(__file__).resolve().parents[1] / "data" / "taxonomy" / "commodities.yaml"
+MIN_EXPOSURE_PCT = 1.0  # a product counts as "exposed" from 1% of the commodity (every tool and endpoint)
 METHOD_NOTE = (
     "Pass-through is estimated per retail category (Eurostat index for Spain) and scaled by each product's "
     "commodity exposure relative to the category's typical exposure. It is an estimate, not a forecast of a "
@@ -67,7 +68,9 @@ def typical_exposure(commodity: str) -> float | None:
 
 def list_commodities() -> list[dict]:
     models = load_models()
-    counts = dict(products.cursor().execute("SELECT commodity, count(*) FROM exposure GROUP BY 1").fetchall())
+    counts = dict(products.cursor().execute(
+        "SELECT commodity, count(*) FROM exposure WHERE exposure_pct >= $m GROUP BY 1", {"m": MIN_EXPOSURE_PCT}
+    ).fetchall())
     return [
         {
             "id": cid,
@@ -81,7 +84,7 @@ def list_commodities() -> list[dict]:
 
 
 def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, limit: int = 25,
-                 min_exposure_pct: float = 1.0) -> dict:
+                 min_exposure_pct: float = MIN_EXPOSURE_PCT) -> dict:
     if commodity not in taxonomy():
         raise UnknownCommodity(commodity)
     info = taxonomy()[commodity]

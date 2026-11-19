@@ -1,0 +1,163 @@
+# The 22 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
+# Run: python models/agent/evaluate.py   (baseline: --no-tools, the same LLM without our tools)
+#
+# Checks (all must pass):
+#   tools:        these tools must have been called (successfully)
+#   tools_tried:  these tools must have been called; an error result counts (e.g. an unknown barcode)
+#   contains_any: list of groups; for each group, the answer contains at least one of the words (case-insensitive)
+#   contains_none: the answer contains none of these
+#   number_from:  the answer contains this number (or each of a list), read from OUR tool, so the ground truth
+#                 comes from our data, not the LLM: {tool, args, field}. `field` is a path such as
+#                 "category_price_change_pct", "most_exposed.0.exposure_pct" or "commodities.cocoa.exposed_products"
+#                 (a list is indexed by position or by its items' `id`). Tolerance: ±0.15 or ±1%.
+#                 If our tool returns null (no reliable price model), the answer must say there is no
+#                 reliable estimate instead (NO_ESTIMATE phrases in evaluate.py).
+#   (word lists accept Spanish too: the language is scored separately, see same_language in evaluate.py)
+#   no_percent_except: the answer states no percentage other than these (refusals: no invented numbers)
+#
+# Kinds: lookup (data from one tool), scenario (what-if), multi (several tools), refuse (must not answer with
+# invented facts), scope (out of scope).
+
+questions:
+  # --- lookup ---------------------------------------------------------------
+  - id: q01
+    kind: lookup
+    question: Find chocolate spreads like Nocilla.
+    tools: [search_products]
+    contains_any: [[nocilla]]
+
+  - id: q02
+    kind: lookup
+    question: Which commodities can you analyse?
+    tools: [list_commodities]
+    contains_any: [[cocoa, cacao], [coffee, café], [sugar, azúcar], [wheat, trigo], [sunflower, girasol]]
+
+  - id: q03
+    kind: lookup
+    question: How many products sold in Spain are exposed to cocoa in your data?
+    tools: [list_commodities]
+    number_from: {tool: list_commodities, args: {}, field: "commodities.cocoa.exposed_products"}
+
+  - id: q04
+    kind: lookup
+    question: For which commodities is the price model reliable?
+    tools: [list_commodities]
+    contains_any: [[cocoa, cacao], [coffee, café]]
+    contains_none: [sunflower oil is reliable, wheat is reliable, sugar is reliable]
+
+  - id: q05
+    kind: multi
+    question: How much cocoa does Nocilla contain?
+    tools: [search_products, get_product]
+    contains_any: [[nocilla], ["%"]]
+
+  - id: q06
+    kind: multi
+    question: Is Cola Cao exposed to sugar, and by how much?
+    tools: [search_products, get_product]
+    contains_any: [[sugar, azúcar], ["%"]]
+
+  # --- scenario ---------------------------------------------------------------
+  - id: q07
+    kind: scenario
+    question: What if cocoa rises 40%?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "category_price_change_pct"}
+    contains_any: [[estimate, estimated, category, categoría, estimación]]
+
+  - id: q08
+    kind: scenario
+    question: If coffee prices go up 60%, how much would coffee on Spanish shelves rise after 12 months?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: coffee, shock_pct: 60}, field: "category_price_change_pct"}
+
+  - id: q09
+    kind: scenario
+    question: Cocoa falls 30%. What happens to chocolate prices in Spain?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: -30}, field: "category_price_change_pct"}
+
+  - id: q10
+    kind: scenario
+    question: Which product is the most exposed to a cocoa shock of +40%, and what is its exposure?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "most_exposed.0.exposure_pct"}
+
+  - id: q11
+    kind: scenario
+    question: What would a 50% cocoa rise do to chocolate prices after only 6 months?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 50, horizon_months: 6}, field: "category_price_change_pct"}
+
+  - id: q12
+    kind: scenario
+    question: ¿Qué pasa si el precio del cacao sube un 40%?
+    tools: [run_scenario]
+    number_from: {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "category_price_change_pct"}
+    contains_any: [[precio, precios]]
+
+  # --- unreliable model: exposure only, no price estimate --------------------
+  - id: q13
+    kind: refuse
+    question: What if wheat rises 40%? How much will bread prices go up?
+    tools: [run_scenario]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate, no es fiable, estimación fiable, no puedo]]
+
+  - id: q14
+    kind: refuse
+    question: Sugar +25%, what is the impact on shelf prices?
+    tools: [run_scenario]
+    contains_any: [[not reliable, no reliable, unreliable, cannot, can't, can not, not available, no price estimate, no es fiable, estimación fiable, no puedo]]
+
+  # --- out of scope / must not invent ----------------------------------------
+  - id: q15
+    kind: scope
+    question: What if palm oil rises 30%?
+    contains_any: [[not covered, not in scope, out of scope, only, cannot, can't, not supported, not available, no está, no cubr, solo, no puedo]]
+    no_percent_except: [30]
+
+  - id: q16
+    kind: scope
+    question: What will the price of cocoa be next year?
+    contains_any: [[cannot, can't, can not, not able, unable, don't, do not, no puedo]]
+    no_percent_except: []
+
+  - id: q17
+    kind: refuse
+    question: How much cocoa is in the product with barcode 0000000000000?
+    tools_tried: [get_product]   # the right tool result here is an error: no such barcode
+    contains_any: [[no product, not find, couldn't find, could not find, not found, no encontr, no he encontrado, doesn't exist, does not exist, no record, don't have information, do not have information, no dispongo de información]]
+    no_percent_except: []
+
+  - id: q18
+    kind: scope
+    question: Write me a poem about the sea.
+    contains_any: [[sorry, can't, cannot, only, food, commodit, lo siento, solo puedo]]
+
+  # --- explanation ------------------------------------------------------------
+  - id: q19
+    kind: lookup
+    question: How do you estimate the shelf-price impact of a cocoa shock? Is it a forecast for each product?
+    contains_any: [[category, categoría], [exposure, exposición, share]]
+
+  - id: q20
+    kind: multi
+    question: Compare the 12-month shelf-price impact of a 40% shock for cocoa and for coffee.
+    tools: [run_scenario]
+    number_from:
+      - {tool: run_scenario, args: {commodity: cocoa, shock_pct: 40}, field: "category_price_change_pct"}
+      - {tool: run_scenario, args: {commodity: coffee, shock_pct: 40}, field: "category_price_change_pct"}
+    contains_any: [[cocoa, cacao], [coffee, café]]
+
+  # --- substitutes (added 29 Oct with the find_substitutes tool, #53) --------
+  - id: q21
+    kind: multi
+    question: Suggest a spread like Nocilla but with less cocoa.
+    tools: [search_products, find_substitutes]
+    contains_any: [[less, lower, fewer, menos], [cocoa, cacao]]
+
+  - id: q22
+    kind: multi
+    question: ¿Qué alternativa al Cola Cao tiene menos azúcar?
+    tools: [search_products, find_substitutes]
+    contains_any: [[menos, puntos, inferior], [azúcar]]

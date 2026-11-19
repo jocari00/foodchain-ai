@@ -43,6 +43,9 @@ export default function Home() {
       <p>
         Or run a scenario: <Link href="/scenario?commodity=cocoa&shock=40">what if cocoa rises 40%?</Link>
       </p>
+      <p>
+        Or <Link href="/chat">ask the FoodChain AI assistant</Link> in plain language.
+      </p>
       <Suspense fallback={<p>Checking API…</p>}>
         <ApiStatus />
       </Suspense>

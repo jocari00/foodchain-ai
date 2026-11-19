@@ -51,8 +51,11 @@ def design(df: pd.DataFrame, lags: int, use_commodity: bool = True) -> tuple[pd.
     return data.drop(columns="y"), data["y"]
 
 
-def fit(df: pd.DataFrame, lags: int, commodity: str, use_commodity: bool = True) -> PassThrough:
-    X, y = design(df, lags, use_commodity)
+def fit(df: pd.DataFrame | list[pd.DataFrame], lags: int, commodity: str, use_commodity: bool = True) -> PassThrough:
+    """OLS on one country's frame, or pooled over several countries' frames (same coefficients for all;
+    lags are built inside each country, never across two)."""
+    parts = [design(d, lags, use_commodity) for d in (df if isinstance(df, list) else [df])]
+    X, y = pd.concat([p[0] for p in parts]), pd.concat([p[1] for p in parts])
     coef, *_ = np.linalg.lstsq(X.to_numpy(), y.to_numpy(), rcond=None)
     c = dict(zip(X.columns, coef))
     b = [c.get(f"commodity_lag{k}", 0.0) for k in range(lags + 1)] if use_commodity else [0.0]

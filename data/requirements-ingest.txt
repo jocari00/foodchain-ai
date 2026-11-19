@@ -1,0 +1,6 @@
+# Runtime dependencies of the monthly ingestion Lambda only (data/Dockerfile).
+duckdb>=1.1,<2
+pandas>=2.2
+openpyxl>=3.1  # World Bank Pink Sheet (.xlsx)
+pyyaml>=6.0
+python-dotenv>=1.0

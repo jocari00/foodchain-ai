@@ -16,6 +16,7 @@ the scripts in `data/` can rebuild). Plan and constraints: `docs/PLAN.md` → "C
 |---|---|
 | `FoodChainData` | S3 data lake: private, encrypted, SSL only; `raw/` expires after 90 days; prefixes `raw/ clean/ features/ models/`. Outputs `BucketName`, `LabRoleArn` |
 | `FoodChainApp` | **API** (`api/Dockerfile`, 2 GB) and **web front end** (`web/Dockerfile`, 1 GB) as Lambda container images, each with a public **function URL**. Outputs `ApiUrl`, `WebUrl` |
+| `FoodChainPipeline` | **Validated price refresh**: Step Functions workflow ingest → validate → publish (only valid data replaces the live tables), 2 retries per step, **SNS alert** + CloudWatch alarm when a run is not published. Monthly schedule created **disabled** until tested. Outputs `StateMachineArn`, `AlertTopicArn` |
 
 ## Check it without an AWS account
 
@@ -43,21 +44,39 @@ docker run -d --name fc-web --network fcnet --read-only --tmpfs /tmp -p 8080:808
    `hicp.py`, `commodity_prices.py`, `python models/passthrough/train.py`).
 1. Learner Lab → **Start Lab** → **AWS Details** → **AWS CLI: Show** → copy into `~/.aws/credentials`
    (`[default]`). They expire when the session ends.
-2. Data lake, then the data:
+2. Data lake, then the data. `cdk deploy` does **not** work in Learner Lab (tested 29 Oct: it needs
+   `iam:PassRole` on the bootstrap roles), so CDK only writes the templates and CloudFormation deploys them:
    ```bash
-   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 deploy FoodChainData && cd ..
-   bash infra/upload_data.sh
+   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+   aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json && cd ..
+   DATA_DIR=C:/fc-data bash infra/upload_data.sh     # DATA_DIR / MODELS_DIR as in .env
+   python infra/put_llm_secret.py                     # LLM keys from .env → Secrets Manager, never printed
    ```
-   If `cdk deploy` complains about bootstrapping: `npx aws-cdk@2 synth` then
-   `aws cloudformation deploy --stack-name FoodChainData --template-file cdk.out/FoodChainData.template.json`.
-3. Images, then the app (the push script prints the exact deploy command with the image tag):
+3. Images, then the app (the push script prints the image tag, the current commit):
    ```bash
    bash infra/push_images.sh
-   cd infra && npx aws-cdk@2 deploy FoodChainApp -c image_tag=<tag printed above>
+   cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+   aws cloudformation deploy --stack-name FoodChainApp --template-file cdk.out/FoodChainApp.template.json
    ```
 4. Open the `WebUrl` output. The first request after idle is slow (cold start: the API loads its tables).
 
 Redeploy after code changes: repeat step 3 (new commit → new tag). After data changes: repeat `upload_data.sh`.
+
+## Validated price refresh (Step Functions)
+
+Ingest writes to `staging/<run>/`, validate compares it with the live `clean/` tables (not empty, key columns
+present and complete, not > 10% fewer rows, latest month not older), and only then publish copies it to `clean/`
+and `tables/`. A failed step or failed check sends an SNS alert and leaves the website on the last good data.
+The steps are `data/pipeline_lambda.py`, in the `foodchain-ingest` image (no extra image to push).
+
+```bash
+# after step 3 above (same tag); add -c alert_email=you@example.com for e-mail alerts (confirm the e-mail AWS sends)
+cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> >/dev/null
+aws cloudformation deploy --stack-name FoodChainPipeline --template-file cdk.out/FoodChainPipeline.template.json
+aws stepfunctions start-execution --state-machine-arn <StateMachineArn output>   # then watch it in the console
+```
+Locally, the same three steps: `python data/pipeline_lambda.py`. Once it has run fine on AWS, switch the monthly
+schedule over: synth with `-c pipeline_schedule=on` and remove `MonthlyIngest` from `FoodChainApp`.
 
 ## Tear down (after a demo, or if credit runs low)
 
