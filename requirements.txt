@@ -22,3 +22,5 @@ matplotlib>=3.8
 sentence-transformers>=3.0
 scikit-learn>=1.5
 joblib>=1.3
+# Ingredient BERT (C7): BertForMaskedLM
+transformers>=4.40
