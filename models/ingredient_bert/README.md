@@ -45,6 +45,11 @@ run (experiment `ingredient_bert`) and the C7 row of `docs/RESULTS.md`. On SageM
 Learner Lab rules for the job: LabRole only, CPU `ml.m5.xlarge` (only ml.t3 / m5 / c5 accepted), runtime cap 3600 s,
 no spot, no endpoints.
 
+## Results (local CPU run, full data)
+5 epochs, 10.8 min, 52,604 products (train 42,072 / val 5,288 / test 5,244). On 9,455 masked test tokens: **model top-1 21.6%, top-5 42.5%**; bigram 15.1% / 34.4%; unigram 4.7% / 14.7%. It beats both baselines, and the loss was still falling at epoch 5, so more epochs on SageMaker should help. Not run on SageMaker yet.
+
+A smoke run (20,000 products, 1 epoch) beat the unigram baseline but **not** the bigram one (top-5 16.8% vs 31.2%): the model needs the full data and several epochs, so do not judge it from a small sample.
+
 ## Limits of v0
 - The vocabulary is word-level: rare ingredients are `[UNK]` and cannot be predicted.
 - OFF ingredient lists contain errors and many are short; accuracy is limited by how predictable a recipe is.
