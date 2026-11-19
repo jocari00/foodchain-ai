@@ -20,7 +20,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from api import config, functions, products
+from api import config, functions, i18n, products
 from models.optimizer import context as optimizer_context
 from models.optimizer import ga, nutriscore
 from models.optimizer import recipe as R
@@ -110,7 +110,12 @@ def why(changed: list[dict], gained: int, cut: float, commodity: str | None) -> 
 
 
 @router.post("/copilot/reformulate")
-def reformulate(req: ReformulateRequest):
+def reformulate(req: ReformulateRequest, lang: i18n.Lang = "en"):
+    """Reformulations of a product (C9). `lang` (en/es) only changes product and ingredient names."""
+    return i18n.copilot_response(_reformulate(req), lang)
+
+
+def _reformulate(req: ReformulateRequest):
     try:
         product = products.get_product(req.code)
     except products.DataNotAvailable as e:

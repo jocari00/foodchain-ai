@@ -36,7 +36,7 @@ def client(tmp_path, monkeypatch):
 
 def test_substitutes_endpoint(client):
     body = client.get("/products/c0/substitutes?commodity=cocoa&limit=2").json()
-    assert body["category"] == "en:chocolates"
+    assert body["category"] == "Chocolates"  # a readable label (#81), not the raw OFF tag
     assert [s["code"] for s in body["substitutes"]] == ["c3", "c4"]  # ≤ 56% cocoa, closest nutrition first
     assert body["substitutes"][0]["exposure_drop_pp"] == 15.0
 

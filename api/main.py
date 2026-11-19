@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api import config, copilot, flavor, functions, products, radar, scenario, watchlist
+from api import config, copilot, flavor, functions, i18n, products, radar, scenario, watchlist
 from api.agent import agent, llm
 from models.substitutes import finder
 
@@ -37,16 +37,16 @@ def hello(name: str = "world"):
 
 
 @app.get("/products/search")
-def search_products(q: str = Query(min_length=2), limit: int = Query(20, ge=1, le=100)):
+def search_products(q: str = Query(min_length=2), limit: int = Query(20, ge=1, le=100), lang: i18n.Lang = "en"):
     """Products sold in Spain (with an ingredient list) whose name or brand contains `q`."""
     try:
-        return {"query": q, "results": products.search_products(q, limit)}
+        return i18n.search_response({"query": q, "results": products.search_products(q, limit)}, lang)
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
 
 
 @app.get("/products/{code}")
-def get_product(code: str):
+def get_product(code: str, lang: i18n.Lang = "en"):
     """One product: ingredients (with estimated %), nutrition per 100 g, category, Nutri-Score."""
     try:
         product = products.get_product(code)
@@ -54,11 +54,11 @@ def get_product(code: str):
         raise HTTPException(status_code=503, detail=str(e))
     if product is None:
         raise HTTPException(status_code=404, detail=f"No product with code {code}")
-    return product
+    return i18n.product_response(product, lang)
 
 
 @app.get("/products/{code}/substitutes")
-def get_substitutes(code: str, commodity: str = "cocoa", limit: int = Query(5, ge=1, le=20)):
+def get_substitutes(code: str, commodity: str = "cocoa", limit: int = Query(5, ge=1, le=20), lang: i18n.Lang = "en"):
     """Less-exposed alternatives: same category, closest nutrition, clearly lower exposure to `commodity`."""
     if commodity not in scenario.taxonomy():
         raise HTTPException(status_code=404, detail=f"Unknown commodity {commodity!r}")
@@ -68,7 +68,7 @@ def get_substitutes(code: str, commodity: str = "cocoa", limit: int = Query(5, g
         raise HTTPException(status_code=503, detail=str(e))
     if result is None:
         raise HTTPException(status_code=404, detail=f"No product with code {code}")
-    return result
+    return i18n.substitutes_response(result, lang)
 
 
 class ScenarioRequest(BaseModel):
@@ -88,10 +88,10 @@ def list_commodities():
 
 
 @app.get("/radar")
-def get_radar():
+def get_radar(lang: i18n.Lang = "en"):
     """FoodChain Radar: per commodity, world price history and changes, the Spanish retail index, exposure, risk."""
     try:
-        return radar.radar()
+        return i18n.radar_response(radar.radar(), lang)
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -106,7 +106,7 @@ def get_backtest(commodity: str):
 
 
 @app.get("/products/{code}/exposure")
-def get_product_exposure(code: str, shock_pct: float = Query(40, ge=-90, le=500)):
+def get_product_exposure(code: str, shock_pct: float = Query(40, ge=-90, le=500), lang: i18n.Lang = "en"):
     """A product's content of each commodity and its estimated shelf-price change for a world price shock."""
     try:
         result = radar.product_exposure(code, shock_pct)
@@ -114,7 +114,7 @@ def get_product_exposure(code: str, shock_pct: float = Query(40, ge=-90, le=500)
         raise HTTPException(status_code=503, detail=str(e))
     if result is None:
         raise HTTPException(status_code=404, detail=f"No product with code {code}")
-    return result
+    return i18n.exposure_response(result, lang)
 
 
 @app.get("/risk")
@@ -124,10 +124,11 @@ def get_risk():
 
 
 @app.post("/scenario")
-def run_scenario(req: ScenarioRequest):
+def run_scenario(req: ScenarioRequest, lang: i18n.Lang = "en"):
     """\"Cocoa +40%\" → most exposed products and their estimated shelf-price change."""
     try:
-        return scenario.run_scenario(req.commodity, req.shock_pct, req.horizon_months, req.limit)
+        return i18n.scenario_response(
+            scenario.run_scenario(req.commodity, req.shock_pct, req.horizon_months, req.limit), lang)
     except scenario.UnknownCommodity:
         raise HTTPException(status_code=404, detail=f"Unknown commodity {req.commodity!r}")
     except products.DataNotAvailable as e:

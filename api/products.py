@@ -48,6 +48,8 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
         SELECT
             code,
             {name} AS name,
+            product_name AS names,               -- every language, for ?lang= (api/i18n.py)
+            ingredients_text AS ingredients_texts,
             brands,
             categories_tags,
             categories_tags[-1] AS category,
@@ -101,6 +103,7 @@ def search_products(q: str, limit: int = 20) -> list[dict]:
         SELECT code, name, brands, category, nutriscore_grade
         FROM products
         WHERE name ILIKE '%' || $q || '%' OR brands ILIKE '%' || $q || '%'
+           OR len(list_filter(names, x -> x.text ILIKE '%' || $q || '%')) > 0
         ORDER BY name ILIKE $q || '%' DESC, length(name), code
         LIMIT $limit
         """,
