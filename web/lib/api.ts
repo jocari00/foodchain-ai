@@ -155,3 +155,108 @@ export type AgentReply = {
   stopped: "answered" | "step_limit";
   model: string;
 };
+
+// FoodChain Radar (api/radar.py): world prices, the Spanish shelf index, exposure and supply risk per commodity.
+export type MonthValue = { date: string; value: number };
+
+export type SupplyRisk = {
+  iso3: string;
+  name: string;
+  year: number;
+  bad_harvest_probability: number;
+  world_share_pct?: number;
+  lat: number | null;
+  lon: number | null;
+};
+
+export type RadarCommodity = {
+  id: string;
+  name: string;
+  price: {
+    latest_month: string;
+    value: number;
+    unit: string;
+    change_1m_pct: number | null;
+    change_12m_pct: number | null;
+    history: MonthValue[];
+  };
+  retail: {
+    code: string;
+    label: string;
+    latest_month: string | null;
+    change_12m_pct: number | null;
+    history: MonthValue[];
+  };
+  exposed_products: number;
+  price_model_reliable: boolean;
+  long_run_elasticity: number | null;
+  supply_risk: SupplyRisk[] | null;
+};
+
+export type Radar = { as_of: string | null; commodities: RadarCommodity[] };
+
+export type Backtest = {
+  commodity: string;
+  name?: string;
+  months: { date: string; actual: number | null; model: number | null; world: number | null }[];
+  through?: string;
+  actual_change_pct?: number;
+  model_change_pct?: number;
+  world_change_pct?: number | null;
+  test_mae_pp?: number | null;
+  best_baseline_mae_pp?: number | null;
+  price_model_reliable?: boolean;
+  note?: string;
+};
+
+export type Risk = {
+  countries: (SupplyRisk & { commodity: string })[];
+  model: { auc: number | null; baselines_auc: Record<string, number>; drivers: Record<string, number> } | null;
+};
+
+export async function getRadar(): Promise<Radar> {
+  return (await getJson<Radar>("/radar")) ?? { as_of: null, commodities: [] };
+}
+
+export function getBacktest(commodity: string): Promise<Backtest | null> {
+  return getJson<Backtest>(`/commodities/${encodeURIComponent(commodity)}/backtest`);
+}
+
+export async function getRisk(): Promise<Risk> {
+  return (await getJson<Risk>("/risk")) ?? { countries: [], model: null };
+}
+
+// "2026-09" -> "Sep 2026"; "2026-09" -> "Sep '26" (short)
+export function monthLabel(month: string, short = false): string {
+  const [y, m] = month.split("-").map(Number);
+  const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en", { month: "short", timeZone: "UTC" });
+  return short ? `${name} '${String(y).slice(2)}` : `${name} ${y}`;
+}
+
+// 5.142 EUR/kg -> "€5.14"; 301.4 EUR/mt -> "€301"
+export function euro(value: number): string {
+  return value >= 100 ? `€${Math.round(value).toLocaleString("en")}` : `€${value.toFixed(2)}`;
+}
+
+// "EUR/kg" -> "/kg", "EUR/mt" -> "/t"
+export function perUnit(unit: string): string {
+  return unit.replace(/^EUR/, "").replace("/mt", "/t");
+}
+
+export type ProductExposure = {
+  code: string;
+  shock_pct: number;
+  horizon_months: number;
+  commodities: {
+    commodity: string;
+    name: string;
+    exposure_pct: number;
+    declared_share: number | null;
+    price_model_reliable: boolean;
+    estimated_price_change_pct: number | null;
+  }[];
+};
+
+export function getProductExposure(code: string, shockPct = 40): Promise<ProductExposure | null> {
+  return getJson<ProductExposure>(`/products/${encodeURIComponent(code)}/exposure?shock_pct=${shockPct}`);
+}
