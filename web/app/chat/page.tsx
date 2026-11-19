@@ -1,18 +1,18 @@
-import Link from "next/link";
 import Chat from "./chat";
-import styles from "../page.module.css";
 
-// Ask the agent (C10) in plain language. It answers by calling our models as tools; each answer shows
-// which tools it used, so every number can be traced back to a model.
+// Ask the agent (C10) in plain language. It answers by calling our models as tools; each answer lists what it
+// looked up, so every number can be traced back to a model.
 export default function ChatPage() {
   return (
-    <main className={styles.main}>
-      <Link href="/">← FoodChain AI</Link>
-      <h1>Ask FoodChain AI</h1>
-      <p className={styles.muted}>
-        Answers come from our models (product search, commodity exposure, price scenarios). The assistant
-        does not forecast commodity prices and says so when a price estimate is not reliable.
-      </p>
+    <main className="page">
+      <section className="head">
+        <h1>Ask about any product or price shock.</h1>
+        <p className="lead">
+          The assistant answers with our models: product search, commodity content, price scenarios and alternatives.
+          It lists every lookup it made, and says so when a price estimate isn&rsquo;t reliable. It doesn&rsquo;t forecast
+          world prices.
+        </p>
+      </section>
       <Chat />
     </main>
   );

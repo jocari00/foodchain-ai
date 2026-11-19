@@ -7,12 +7,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api import config, products, scenario, watchlist
+from api import config, copilot, functions, products, radar, scenario, watchlist
 from api.agent import agent, llm
 from models.substitutes import finder
 
 app = FastAPI(title="FoodChain AI API")
 app.include_router(watchlist.router)  # POST/GET/DELETE /watchlist (#67)
+app.include_router(functions.router)  # GET /ingredients/functions (C6, #72)
+app.include_router(copilot.router)  # POST /copilot/reformulate (C9, #76)
 
 app.add_middleware(
     CORSMiddleware,
@@ -82,6 +84,42 @@ def list_commodities():
         return {"commodities": scenario.list_commodities()}
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.get("/radar")
+def get_radar():
+    """FoodChain Radar: per commodity, world price history and changes, the Spanish retail index, exposure, risk."""
+    try:
+        return radar.radar()
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.get("/commodities/{commodity}/backtest")
+def get_backtest(commodity: str):
+    """C5 on held-out months: actual vs model shelf-price index and the world price, all = 100 before the test."""
+    try:
+        return radar.backtest(commodity)
+    except scenario.UnknownCommodity:
+        raise HTTPException(status_code=404, detail=f"Unknown commodity {commodity!r}")
+
+
+@app.get("/products/{code}/exposure")
+def get_product_exposure(code: str, shock_pct: float = Query(40, ge=-90, le=500)):
+    """A product's content of each commodity and its estimated shelf-price change for a world price shock."""
+    try:
+        result = radar.product_exposure(code, shock_pct)
+    except products.DataNotAvailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No product with code {code}")
+    return result
+
+
+@app.get("/risk")
+def get_risk():
+    """C4 supply-shock detector: probability of a bad next harvest per producing country, and the model's AUC."""
+    return radar.risk()
 
 
 @app.post("/scenario")
