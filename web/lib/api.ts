@@ -287,6 +287,7 @@ export type CopilotResult = {
     share_without_nutrient_profile_pct: number;
   };
   reformulations: Reformulation[];
+  checks?: Record<string, boolean | string | number>;
   caveats: string[];
   note?: string | null;
 };

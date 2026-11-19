@@ -89,6 +89,8 @@ export default async function CopilotPage(props: PageProps<"/copilot">) {
             <RecipeBar recipe={result.original.recipe} colours={colours} label="Today's recipe" />
           </section>
 
+          {result.caveats[0] && <p className="note">{result.caveats[0]}</p>}
+
           {result.reformulations.length === 0 ? (
             <p className="note">No recipe passed every check for this goal. Try another goal or another product.</p>
           ) : (
@@ -128,6 +130,7 @@ export default async function CopilotPage(props: PageProps<"/copilot">) {
                           {ok ? "✓" : "✗"} {check.replaceAll("_", " ")}
                         </span>
                       ))}
+                      {!result.checks?.flavour_checked && <span className="pill">flavour not checked yet</span>}
                     </div>
                   </div>
                 </div>
@@ -136,8 +139,8 @@ export default async function CopilotPage(props: PageProps<"/copilot">) {
           )}
 
           <section className="stack">
-            <h3>Read this before using a proposal</h3>
-            {result.caveats.map((c) => <p key={c} className="note">{c}</p>)}
+            <h3>Also read before using a proposal</h3>
+            {result.caveats.slice(1).map((c) => <p key={c} className="note">{c}</p>)}
           </section>
         </>
       )}
