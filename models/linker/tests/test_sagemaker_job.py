@@ -85,3 +85,61 @@ def test_publish_model_unpacks_into_the_models_folder():
     published = job.publish_model(s3, "b", {"ModelArtifacts": {"S3ModelArtifacts": "s3://b/models/linker-jobs/j/output/model.tar.gz"}})
     assert published == ["s3://b/models/linker/classifier.joblib"]
     assert s3.puts == {"models/linker/classifier.joblib": b"model"}
+
+
+def test_entry_point_end_to_end_with_a_fake_encoder(tmp_path):
+    """Extract the tarball and run sagemaker_entry.py as the job would (inputs and model in temp folders).
+
+    A fake `sentence_transformers` replaces the MiniLM download. This is what caught train.py writing
+    docs/RESULTS.md before saving the model (the file must be in the tarball)."""
+    import os
+    import subprocess
+    import sys
+
+    import pandas as pd
+
+    code, inputs, model, fake = (tmp_path / n for n in ("code", "input", "model", "fake"))
+    (inputs / "features").mkdir(parents=True)
+    (inputs / "clean").mkdir()
+    model.mkdir()
+    (fake / "sentence_transformers").mkdir(parents=True)
+    (fake / "sentence_transformers" / "__init__.py").write_text(
+        "import hashlib\nimport numpy as np\n\n"
+        "class SentenceTransformer:\n"
+        "    def __init__(self, *a, **k): pass\n"
+        "    def encode(self, texts, **k):\n"
+        "        out = np.array([[b / 255 for b in hashlib.md5(t.encode()).digest()] for t in texts])\n"
+        "        return out / np.linalg.norm(out, axis=1, keepdims=True)\n")
+    with tarfile.open(fileobj=io.BytesIO(job.build_code_tarball()), mode="r:gz") as tar:
+        tar.extractall(code)
+
+    sheet = pd.read_csv(code / "data" / "labels" / "linker_test.csv").dropna(subset=["commodity"])
+    labelled = sheet.assign(commodity=sheet.commodity.astype(str).str.strip())
+    labelled[["text", "commodity"]].to_parquet(inputs / "features" / "linker_train.parquet")
+    labelled[["text", "commodity"]].rename(columns={"commodity": "commodity"}).to_parquet(
+        inputs / "features" / "linker_test_llm.parquet")
+    pd.DataFrame({"text": labelled.text, "top_ingredient_id": None}).to_parquet(
+        inputs / "clean" / "unique_ingredients.parquet")
+
+    env = {**os.environ, "SM_INPUT_DATA_DIR": str(inputs), "SM_MODEL_DIR": str(model),
+           "PYTHONPATH": str(fake), "MLFLOW_TRACKING_URI": f"file:{tmp_path / 'mlruns'}"}
+    run = subprocess.run([sys.executable, str(code / "sagemaker_entry.py")], cwd=code, env=env,
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout[-1500:] + run.stderr[-1500:]
+    assert (model / "linker" / "classifier.joblib").exists()
+    assert (model / "linker" / "RESULTS.md").exists()
+
+
+def test_missing_inputs_names_each_absent_key():
+    class FakeS3:
+        def head_object(self, Bucket, Key):
+            if Key != "features/linker_train.parquet":
+                raise KeyError(Key)
+
+    assert job.missing_inputs(FakeS3(), "b") == ["s3://b/features/linker_test_llm.parquet",
+                                                  "s3://b/clean/unique_ingredients.parquet"]
+
+
+def test_estimated_cost_uses_billable_seconds():
+    assert job.estimated_cost("ml.m5.large", 3600) == "~$0.115 (ml.m5.large at $0.115/h)"
+    assert job.estimated_cost("ml.x", 10) == "n/a"

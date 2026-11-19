@@ -41,6 +41,9 @@ def main():
     ensure_git()
     sys.path.insert(0, str(HERE))
     runpy.run_path(str(HERE / "models" / "linker" / "train.py"), run_name="__main__")
+    results = HERE / "docs" / "RESULTS.md"  # train.py rewrites the C1 row: keep it with the model
+    if results.exists():
+        shutil.copy(results, MODEL / "linker" / "RESULTS.md")
 
 
 if __name__ == "__main__":

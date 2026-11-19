@@ -41,7 +41,10 @@ CODE_FILES = [  # (source in the repo, path inside the tarball)
     ("models/linker/__init__.py", "models/linker/__init__.py"),
     ("models/linker/train.py", "models/linker/train.py"),
     ("data/labels/linker_test.csv", "data/labels/linker_test.csv"),
+    # train.py updates the C1 row of docs/RESULTS.md BEFORE it saves the model: without the file the job would crash
+    ("docs/RESULTS.md", "docs/RESULTS.md"),
 ]
+PRICE_PER_HOUR = {"ml.m5.large": 0.115, "ml.m5.xlarge": 0.230, "ml.c5.xlarge": 0.204}  # us-east-1, on demand
 
 
 def role_arn(account_id: str) -> str:
@@ -101,6 +104,25 @@ def build_request(bucket: str, account_id: str, job_name: str, code_uri: str, ma
         "EnableManagedSpotTraining": False,
         "EnableNetworkIsolation": False,  # the job downloads the MiniLM encoder from Hugging Face
     }
+
+
+def missing_inputs(s3, bucket: str) -> list[str]:
+    """S3 keys the job reads that are not in the bucket (checked before starting, so it fails with a clear message)."""
+    missing = []
+    for channel, files in INPUT_FILES.items():
+        for name in files:
+            try:
+                s3.head_object(Bucket=bucket, Key=f"{channel}/{name}")
+            except Exception:  # botocore ClientError 404/403: either way the job could not read it
+                missing.append(f"s3://{bucket}/{channel}/{name}")
+    return missing
+
+
+def estimated_cost(instance_type: str, billable_seconds) -> str:
+    price = PRICE_PER_HOUR.get(instance_type)
+    if price is None or billable_seconds is None:
+        return "n/a"
+    return f"~${price * billable_seconds / 3600:.3f} ({instance_type} at ${price}/h)"
 
 
 def upload_inputs(s3, bucket: str, stamp: str) -> tuple[str, dict]:
@@ -163,6 +185,10 @@ def main():
     account = boto3.client("sts", region_name=REGION).get_caller_identity()["Account"]
     s3 = boto3.client("s3", region_name=REGION)
     sm = boto3.client("sagemaker", region_name=REGION)
+    absent = missing_inputs(s3, args.bucket)
+    if absent:
+        raise SystemExit("Missing training inputs (upload them, or regenerate with models/linker/llm_label.py):\n  "
+                         + "\n  ".join(absent))
     code_uri, manifests = upload_inputs(s3, args.bucket, stamp)
     request = build_request(args.bucket, account, job_name, code_uri, manifests,
                             args.instance_type, args.max_runtime, args.image)
@@ -173,6 +199,7 @@ def main():
     job = wait(sm, job_name)
     print(f"\nStatus: {job['TrainingJobStatus']}")
     print(f"Training time: {job.get('TrainingTimeInSeconds')} s, billable: {job.get('BillableTimeInSeconds')} s")
+    print(f"Estimated cost: {estimated_cost(args.instance_type, job.get('BillableTimeInSeconds'))}")
     if job["TrainingJobStatus"] != "Completed":
         raise SystemExit(f"Job did not complete: {job.get('FailureReason', 'see CloudWatch /aws/sagemaker/TrainingJobs')}")
     for uri in publish_model(s3, args.bucket, job):
