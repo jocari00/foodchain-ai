@@ -105,3 +105,8 @@ or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/
 | Our linker beats keyword matching | F1 on 300 hand-labelled ingredients (issue #6) | Keep the keyword rules |
 | Pass-through can be learned at category level | v1 with EU-wide data, 2024 cocoa backtest | Show exposure only, with the historical episode as reference |
 | Users act on a predicted range | Show the demo to retail buyers / classmates | Present it as an exposure map, not a forecast |
+
+### 19 Nov - C6 function classifier v0: rules, embeddings and their union
+- **Found:** 5-fold cross-validation over the 300 labelled ingredients (no separate test set exists): macro F1 most common label 0.015, keyword rules 0.416, MiniLM embeddings + logistic regression 0.479, hybrid (rules OR classifier) 0.536 (micro F1 0.524). The weakest labels are fat, flavour_ingredient and emulsifier (F1 about 0.44-0.46).
+- **A choice made after seeing the folds:** the first hybrid also added the rules' fallback "other" (nothing matched) as if it were an opinion: macro F1 0.515, with "other" the weakest label (0.19). I changed it to ignore the fallback, because that is what the API serves (`models/functions/classify.py`) and the measured model must be the shipped one. That change was decided on the same 300 rows, so 0.536 is a little optimistic.
+- **Decision:** ship the hybrid as v0 and say plainly that it is a modest result judged on 300 rows by cross-validation. v1 = a larger LLM-labelled training set (needs the Groq key), with the 300 as a real test set; then an agent tool for the Copilot (the API endpoint exists: `GET /ingredients/functions`).
