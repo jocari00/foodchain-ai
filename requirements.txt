@@ -20,5 +20,5 @@ matplotlib>=3.8
 # Linker (C1). CPU-only torch is much smaller:
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu
 sentence-transformers>=3.0
-scikit-learn>=1.4
+scikit-learn>=1.5
 joblib>=1.3
