@@ -1,0 +1,28 @@
+# Swaps the reformulation optimizer (C9) may try. Hand-written for v0: each group lists OFF ingredient ids that play
+# the SAME role in a recipe and can replace each other. A swap is only tried when both ingredients have a fitted
+# nutrient profile (models/optimizer/nutrients.py), and it is kept only if it passes the constraints (the C6 functions
+# stay covered, the recipe stays plausible). Ids that do not exist in the data are simply ignored.
+#
+# Judgement calls, not facts from a source: review them. Note that a swap changes taste and texture too (the flavour
+# check by C8 is not part of v0), so every proposal is a suggestion to test, not a validated recipe.
+
+groups:
+  - role: sweetener
+    ids: [en:sugar, en:cane-sugar, en:glucose-syrup, en:glucose-fructose-syrup, en:fructose, en:dextrose, en:honey,
+          en:invert-sugar-syrup, en:erythritol, en:sorbitol, en:maltitol, en:xylitol, en:isomaltulose, en:maltodextrin]
+  - role: fat
+    ids: [en:palm-oil, en:palm-fat, en:vegetable-oil, en:sunflower-oil, en:rapeseed-oil, en:olive-oil, en:vegetable-fat,
+          en:shea-butter, en:coconut-oil, en:butter]
+  - role: flour
+    ids: [en:wheat-flour, en:flour, en:rice-flour, en:corn-flour, en:oat-flour, en:spelt-flour, en:rye-flour,
+          en:wholemeal-wheat-flour]
+  - role: starch
+    ids: [en:corn-starch, en:potato-starch, en:wheat-starch, en:tapioca-starch, en:rice-starch, en:modified-starch]
+  - role: milk-protein
+    ids: [en:skimmed-milk-powder, en:whole-milk-powder, en:milk-protein, en:whey-powder, en:soy-protein]
+  - role: cocoa
+    ids: [en:cocoa, en:cocoa-powder, en:fat-reduced-cocoa-powder, en:carob-flour]
+  - role: emulsifier
+    ids: [en:soya-lecithin, en:sunflower-lecithin, en:e471, en:e322]
+  - role: leavening
+    ids: [en:raising-agent, en:sodium-bicarbonate, en:e500, en:yeast]
