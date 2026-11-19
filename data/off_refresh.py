@@ -28,13 +28,15 @@ import storage
 
 OFF_URL = "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet"
 
-# Table (path under DATA_DIR, without .parquet) -> key columns that must exist. The first one must never be empty.
+# Table (path under DATA_DIR, without .parquet) -> columns that must exist. The FIRST one must never be empty;
+# only true keys go first: many OFF fields are legitimately empty (no category, no nutrition, no ingredient text),
+# and ingredient_commodity keeps unlinked / text-less ingredients on purpose (groupby with dropna=False).
 TABLES = {
     "clean/off_spain": ["code", "ingredients", "categories_tags"],
     "clean/ingredients": ["code", "idx", "percent_estimate"],
     "clean/unique_ingredients": ["text", "n_products"],
     "features/exposure": ["code", "commodity", "exposure_pct"],
-    "features/ingredient_commodity": ["text_norm", "commodity"],
+    "features/ingredient_commodity": ["n_rows", "text_norm", "commodity"],
 }
 ATHENA_TABLES = ["clean/off_spain", "features/exposure"]  # also copied to tables/<name>/ for the Glue crawler
 MAX_SHRINK = 0.9  # a new table with < 90% of the live rows is suspicious (e.g. the remote read was cut short)

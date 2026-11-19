@@ -14,7 +14,9 @@ GOOD = {
     "clean/ingredients": pd.DataFrame({"code": ["1", "2"], "idx": [0, 0], "percent_estimate": [50.0, 60.0]}),
     "clean/unique_ingredients": pd.DataFrame({"text": ["cacao", "azúcar"], "n_products": [1, 1]}),
     "features/exposure": pd.DataFrame({"code": ["1"], "commodity": ["cocoa"], "exposure_pct": [50.0]}),
-    "features/ingredient_commodity": pd.DataFrame({"text_norm": ["cacao"], "commodity": ["cocoa"]}),
+    # Empty text / commodity are normal here (unlinked or text-less ingredients are kept on purpose).
+    "features/ingredient_commodity": pd.DataFrame({"n_rows": [3, 1], "text_norm": ["cacao", None],
+                                                   "commodity": ["cocoa", None]}),
 }
 
 
@@ -38,6 +40,11 @@ def fake_run(tables: dict):
 
 def rows(path: Path) -> int:
     return duckdb.sql(f"SELECT count(*) FROM '{path}'").fetchone()[0]
+
+
+def test_first_run_without_live_data_is_valid(data_dir):
+    fake_run(GOOD)("t0")
+    assert off_refresh.validate("t0") == []  # no live tables yet: nothing to compare with, no read errors
 
 
 def test_good_run_publishes_live_tables_and_athena_copies(data_dir, monkeypatch):
@@ -66,6 +73,8 @@ def test_shrunk_table_is_not_published_and_live_data_stays(data_dir, monkeypatch
      "clean/ingredients: missing columns ['percent_estimate']"),
     (lambda t: t.update({"clean/off_spain": GOOD["clean/off_spain"].assign(code=[None, "2"])}),
      "clean/off_spain: 1 rows without code"),
+    (lambda t: t.update({"features/ingredient_commodity": GOOD["features/ingredient_commodity"].drop(columns="n_rows")}),
+     "features/ingredient_commodity: missing columns ['n_rows']"),
 ])
 def test_validation_catches_bad_tables(data_dir, change, problem):
     tables = dict(GOOD)
