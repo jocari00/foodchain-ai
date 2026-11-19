@@ -48,11 +48,11 @@ def test_classifier_gives_probability_zero_to_a_label_never_seen_in_training():
     assert (proba[:, 1] == 0).all() and proba[0, 0] > proba[2, 0]
 
 
-def test_hybrid_is_rules_or_confident_classifier():
-    rules_matrix = np.array([[1, 0], [0, 0]])
-    proba = np.array([[0.1, 0.9], [0.2, 0.4]])
-    assert train.hybrid(rules_matrix, proba).tolist() == [[1, 1], [0, 0]]
-
+def test_hybrid_is_rules_or_confident_classifier_and_ignores_the_rules_fallback():
+    labels = ["fat", "sweetener", "other"]
+    rules_matrix = np.array([[1, 0, 0], [0, 0, 1], [0, 0, 1]])  # row 2 and 3: nothing matched -> fallback "other"
+    proba = np.array([[0.1, 0.9, 0.0], [0.2, 0.4, 0.1], [0.1, 0.1, 0.9]])
+    assert train.hybrid(rules_matrix, proba, labels).tolist() == [[1, 1, 0], [0, 0, 0], [0, 0, 1]]
 
 def test_cross_validation_beats_the_most_common_label_on_separable_data():
     rng = np.random.default_rng(0)

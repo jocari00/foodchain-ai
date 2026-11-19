@@ -87,8 +87,13 @@ def predict_proba(models, X: np.ndarray) -> np.ndarray:
     return np.column_stack([np.zeros(len(X)) if m is None else m.predict_proba(X)[:, 1] for m in models])
 
 
-def hybrid(rule_matrix: np.ndarray, proba: np.ndarray) -> np.ndarray:
-    return np.maximum(rule_matrix, (proba >= THRESHOLD).astype(int))
+def hybrid(rule_matrix: np.ndarray, proba: np.ndarray, labels: list[str]) -> np.ndarray:
+    """Rules OR confident classifier. The rules' fallback "other" (nothing matched) is not an opinion, so it is
+    not added: the same choice as models/functions/classify.py, which is what the API serves."""
+    recognised = rule_matrix.copy()
+    nothing_matched = (rule_matrix.sum(axis=1) == 1) & (rule_matrix[:, labels.index(rules.FALLBACK)] == 1)
+    recognised[nothing_matched, labels.index(rules.FALLBACK)] = 0
+    return np.maximum(recognised, (proba >= THRESHOLD).astype(int))
 
 
 def cross_validate(texts: list[str], embeddings: np.ndarray, y: np.ndarray, labels: list[str], seed: int = SEED, folds: int = FOLDS) -> dict:
@@ -101,7 +106,7 @@ def cross_validate(texts: list[str], embeddings: np.ndarray, y: np.ndarray, labe
     for train, test in KFold(folds, shuffle=True, random_state=seed).split(embeddings):
         proba[test] = predict_proba(fit_classifier(embeddings[train], y[train]), embeddings[test])
     predictions = {"most_common_label": most_common, "keyword_rules": rule_matrix,
-                   "classifier": (proba >= THRESHOLD).astype(int), "hybrid": hybrid(rule_matrix, proba)}
+                   "classifier": (proba >= THRESHOLD).astype(int), "hybrid": hybrid(rule_matrix, proba, labels)}
     return {name: scores(y, pred, labels) for name, pred in predictions.items()}
 
 
