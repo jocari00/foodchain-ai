@@ -52,6 +52,7 @@ class AppStack(Stack):
             "LLM_FALLBACK_PROVIDER": "gemini",
             "LLM_SECRET_NAME": LLM_SECRET_NAME,     # LabRole reads it; the keys never appear in the template
             "LLM_CACHE_DIR": "/tmp/llm-cache",      # only /tmp is writable on Lambda
+            "WATCHLIST_TABLE": "foodchain-watchlist",  # /watchlist (FoodChainAlerts); fixed name, no cross-stack ref
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
