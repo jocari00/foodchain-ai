@@ -4,7 +4,7 @@ Each tool returns a small JSON-able dict (the LLM pays for every token it reads)
 {"error": "..."} instead of raised, so the agent can read them and tell the user, instead of crashing.
 """
 
-from api import products, scenario
+from api import flavor, products, scenario
 from models.substitutes import finder
 
 MAX_PRODUCTS = 10  # rows any tool returns to the LLM
@@ -90,6 +90,25 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "similar_flavor",
+            "description": "Ingredients whose flavor is most similar to one ingredient (they share flavor "
+                           "compounds, FlavorDB data): candidates to replace it in a recipe without changing the "
+                           "taste much. Refined sugars, oils and starches come back as flavor-neutral. Covers about "
+                           "400 base ingredients; say so when one is not covered.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ingredient": {"type": "string", "description": "Ingredient name in English, e.g. 'cocoa', "
+                                                                    "'hazelnut', 'butter'"},
+                    "limit": {"type": "integer", "description": "Ingredients to return, 1-10"},
+                },
+                "required": ["ingredient"],
+            },
+        },
+    },
 ]
 
 
@@ -172,12 +191,21 @@ def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
     }
 
 
+def similar_flavor(ingredient: str, limit: int = 5) -> dict:
+    try:
+        result = flavor.space().similar(str(ingredient), _clamp(limit, 1, MAX_PRODUCTS))
+    except flavor.DataNotAvailable as e:
+        return {"error": f"Flavor data is not available on the server: {e}"}
+    return result
+
+
 FUNCTIONS = {
     "search_products": search_products,
     "get_product": get_product,
     "list_commodities": list_commodities,
     "run_scenario": run_scenario,
     "find_substitutes": find_substitutes,
+    "similar_flavor": similar_flavor,
 }
 
 

@@ -97,6 +97,16 @@ or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/
 - **Decision:** keep the simple model as v0, report it honestly; v1 must beat persistence (disaster data, more
   producing countries). Forecast for the unpublished 2025 harvest: Côte d'Ivoire 21%, Ghana 59% risk.
 
+### 19 Nov — C8 flavor embeddings v0: only base foods have flavor data
+- **Found:** FooDB can't be downloaded by script (Cloudflare check). FlavorGraph (FlavorDB compounds, Apache-2.0)
+  can, but only 417 of its 6,653 ingredients have compounds; refined sugars, oils and starches are missing or nearly
+  empty (sugar 5 compounds, sunflower oil none). Its other 6,000 ingredients only have recipe co-occurrence, which
+  measures what goes together, not what can replace what.
+- **Decision:** TF-IDF compound vectors for the 417 base foods; refined ingredients are labelled flavor-neutral
+  (true, and useful for C9: one neutral oil can replace another). LLM flavor descriptors for the rest are v1.
+- **Result:** on 32 known substitutes, hit@5 22% vs 16% for similar names and 11% for same category: better than
+  every baseline but weak. Good on herbs, spices, citrus and pulses; poor on meat, fish and sweeteners.
+
 ---
 
 ## Beliefs we still have to test
