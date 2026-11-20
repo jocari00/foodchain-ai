@@ -81,3 +81,11 @@ def test_weekly_schedule_disabled_by_default():
     template(schedule_enabled=True).has_resource_properties("AWS::Events::Rule", {
         "State": "ENABLED", "ScheduleExpression": "cron(0 4 ? * MON *)",
     })
+
+
+def test_task_gets_the_secret_name_never_a_token():
+    container = next(iter(template().find_resources("AWS::ECS::TaskDefinition").values()))["Properties"][
+        "ContainerDefinitions"][0]
+    env = {e["Name"]: e["Value"] for e in container["Environment"]}
+    assert env["LLM_SECRET_NAME"] == "foodchain/llm-api-keys"
+    assert "HF_TOKEN" not in env and "hf_" not in json.dumps(container)

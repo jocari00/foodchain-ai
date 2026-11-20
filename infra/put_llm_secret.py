@@ -1,4 +1,5 @@
-"""Store the LLM API keys from .env in AWS Secrets Manager (secret `foodchain/llm-api-keys`), for the API Lambda.
+"""Store the LLM API keys (and HF_TOKEN, if set) from .env in AWS Secrets Manager (secret
+`foodchain/llm-api-keys`), for the API Lambda and the Fargate product refresh.
 
 The keys are never printed or passed on a command line. Run from the repo root with fresh lab credentials:
     python infra/put_llm_secret.py
@@ -20,6 +21,8 @@ load_dotenv()
 keys = {
     "GROQ_API_KEY": os.getenv("GROQ_API_KEY") or (os.getenv("LLM_API_KEY") if os.getenv("LLM_PROVIDER", "groq") == "groq" else ""),
     "GEMINI_API_KEY": os.getenv("GEMINI_API_KEY") or (os.getenv("LLM_API_KEY") if os.getenv("LLM_PROVIDER") == "gemini" else ""),
+    # Hugging Face read token for the Fargate product refresh (anonymous downloads get HTTP 429 on AWS, #88)
+    "HF_TOKEN": os.getenv("HF_TOKEN", ""),
 }
 keys = {k: v for k, v in keys.items() if v}
 if not keys:
