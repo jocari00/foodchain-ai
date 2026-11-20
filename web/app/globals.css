@@ -265,3 +265,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   border-right: 2px solid var(--surface); white-space: nowrap; overflow: hidden; }
 .recipe-seg:last-child { border-right: 0; }
 .recipe-seg span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Language switch ---- */
+.lang-switch { margin-left: auto; display: flex; gap: 2px; font-size: 0.85rem; font-weight: 700; }
+.lang-switch a { padding: 4px 8px; opacity: 0.6; border-radius: 2px; }
+.lang-switch a[aria-current="true"] { opacity: 1; background: rgb(255 255 255 / 0.14); }
+.lang-switch a:hover { opacity: 1; }

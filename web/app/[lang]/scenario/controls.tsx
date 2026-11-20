@@ -2,16 +2,19 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
+import { path, type Dictionary, type Locale } from "@/lib/i18n";
 
 // The scenario headline is the control: "What if [cocoa] rises [40]%?". Changing either updates the URL
 // (/scenario?commodity=cocoa&shock=40) and the server re-renders the results below. The page passes a `key` built
 // from both values, so the slider resets to the URL's value after every navigation.
 export default function ScenarioControls({
-  commodities, commodity, shock,
+  commodities, commodity, shock, lang, t,
 }: {
   commodities: { id: string; name: string }[];
   commodity: string;
   shock: number;
+  lang: Locale;
+  t: Dictionary["scenario"];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -19,7 +22,7 @@ export default function ScenarioControls({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function go(nextCommodity: string, nextShock: number) {
-    startTransition(() => router.replace(`/scenario?commodity=${nextCommodity}&shock=${nextShock}`, { scroll: false }));
+    startTransition(() => router.replace(path(lang, `/scenario?commodity=${nextCommodity}&shock=${nextShock}`), { scroll: false }));
   }
 
   function onSlide(next: number) {
@@ -28,13 +31,13 @@ export default function ScenarioControls({
     timer.current = setTimeout(() => go(commodity, next), 250); // wait until the slider rests
   }
 
-  const verb = value >= 0 ? "rises" : "falls";
+  const verb = value >= 0 ? t.rises : t.falls;
   return (
     <div className="scenario-controls" data-pending={pending || undefined}>
       <h1 className="scenario-question">
-        What if{" "}
+        {t.whatIf}{" "}
         <label className="inline-select">
-          <span className="visually-hidden">Commodity</span>
+          <span className="visually-hidden">{t.commodity}</span>
           <select value={commodity} onChange={(e) => go(e.target.value, value)}>
             {commodities.map((c) => (
               <option key={c.id} value={c.id}>{c.name.toLowerCase()}</option>
@@ -47,14 +50,14 @@ export default function ScenarioControls({
         <input
           type="range" min={-50} max={150} step={5} value={value}
           onChange={(e) => onSlide(Number(e.target.value))}
-          aria-label="World price change in percent"
+          aria-label={t.sliderLabel}
         />
         <div className="slider-scale small muted" aria-hidden="true">
           <span>−50%</span><span>0</span><span>+50%</span><span>+100%</span><span>+150%</span>
         </div>
       </div>
       <p className="small muted" aria-live="polite">
-        {pending ? "Recalculating…" : "A permanent change in the world price, in euros. Drag to try another shock."}
+        {pending ? t.recalculating : t.sliderHint}
       </p>
     </div>
   );
