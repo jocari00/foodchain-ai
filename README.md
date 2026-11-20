@@ -31,6 +31,7 @@ Maps supermarket products to their exposure to global commodity shocks, predicts
 | `CLAUDE.md` | Project memory Claude Code reads every session |
 | `docs/PLAN.md` | Scope, sprints, stack |
 | `docs/RESULTS.md` | Model results table (for the slides) |
+| `docs/ARCHITECTURE.md` | AWS architecture: diagrams of every resource and how it works |
 | `docs/DATA_REPORT.md` | Data coverage numbers |
 | `.claude/settings.json` | Shared plugins (committed) |
 | `.claude/settings.local.json` | Your personal settings (gitignored) |
