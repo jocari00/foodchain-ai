@@ -19,5 +19,10 @@ for repo in foodchain-api foodchain-web foodchain-ingest foodchain-off; do  # st
   aws ecr delete-repository --repository-name "$repo" --force >/dev/null 2>&1 && echo "Deleted ECR $repo" || true
 done
 
+# The login settings secret (created by FoodChainApp): CloudFormation only schedules its deletion (30 days), which
+# would block a redeploy with the same name, so delete it for good.
+aws secretsmanager delete-secret --secret-id foodchain/auth-config --force-delete-without-recovery >/dev/null 2>&1 \
+  && echo "Deleted the login settings secret" || true
+
 # The LLM keys ($0.40/month): scheduled for deletion (7-day recovery window); put_llm_secret.py recreates it.
 aws secretsmanager delete-secret --secret-id foodchain/llm-api-keys --recovery-window-in-days 7 >/dev/null 2>&1   && echo "Scheduled deletion of the LLM secret" || true

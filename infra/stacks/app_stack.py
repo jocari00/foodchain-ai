@@ -9,8 +9,9 @@ Learner Lab rules (docs/PLAN.md → "Learner Lab constraints"):
 - No SNS e-mail alerts yet (a subscription needs someone to confirm it by e-mail): alarms show in the console.
 """
 
-from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, SecretValue, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
+from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
@@ -18,9 +19,11 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 API_REPO, WEB_REPO, INGEST_REPO = "foodchain-api", "foodchain-web", "foodchain-ingest"
+AUTH_CONFIG_SECRET = "foodchain/auth-config"  # Cognito ids for the watchlist login, written below (#100)
 LLM_SECRET_NAME = "foodchain/llm-api-keys"  # created once by hand (infra/README.md), never in code
 
 
@@ -64,11 +67,50 @@ class AppStack(Stack):
             "LLM_SECRET_NAME": LLM_SECRET_NAME,     # LabRole reads it; the keys never appear in the template
             "LLM_CACHE_DIR": "/tmp/llm-cache",      # only /tmp is writable on Lambda
             "WATCHLIST_TABLE": "foodchain-watchlist",  # /watchlist (FoodChainAlerts); fixed name, no cross-stack ref
+            "AUTH_CONFIG_SECRET": AUTH_CONFIG_SECRET,  # read at runtime: an env var would make a dependency cycle
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         web = function("Web", WEB_REPO, 1024, {"API_URL": api_url.url}, log_group=web_logs)
         web_url = web.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
+
+        # Watchlist login (course session 04: OAuth2 + JWT). Cognito user pool with e-mail sign-up, the hosted login
+        # page, and a public app client using the authorization-code flow with PKCE (no client secret in the web).
+        # No IAM: e-mails come from Cognito's default sender, and there's no SMS (an SMS role would need IAM).
+        user_pool = cognito.UserPool(
+            self, "Users", user_pool_name="foodchain-users",
+            self_sign_up_enabled=True,
+            sign_in_aliases=cognito.SignInAliases(email=True),
+            auto_verify=cognito.AutoVerifiedAttrs(email=True),
+            account_recovery=cognito.AccountRecovery.EMAIL_ONLY,
+            password_policy=cognito.PasswordPolicy(min_length=10, require_symbols=False),
+            removal_policy=RemovalPolicy.DESTROY,   # demo accounts only; teardown removes everything
+        )
+        domain = user_pool.add_domain("Login", cognito_domain=cognito.CognitoDomainOptions(
+            domain_prefix=f"foodchain-{self.account}"))   # globally unique per region: the account id makes it so
+        client = user_pool.add_client(
+            "Web", user_pool_client_name="foodchain-web", generate_secret=False,
+            o_auth=cognito.OAuthSettings(
+                flows=cognito.OAuthFlows(authorization_code_grant=True),
+                scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+                callback_urls=[f"{web_url.url}auth/callback", "http://localhost:3000/auth/callback"],
+                logout_urls=[web_url.url, "http://localhost:3000/"]),
+            supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
+            prevent_user_existence_errors=True,
+            id_token_validity=Duration.hours(1),
+        )
+        # Not secret, but the store LabRole is known to read; the API loads it in api/auth_config.py.
+        secretsmanager.Secret(
+            self, "AuthConfig", secret_name=AUTH_CONFIG_SECRET,
+            description="FoodChain AI watchlist login: Cognito user pool, app client and hosted-login domain",
+            secret_object_value={
+                "userPoolId": SecretValue.unsafe_plain_text(user_pool.user_pool_id),
+                "clientId": SecretValue.unsafe_plain_text(client.user_pool_client_id),
+                "domain": SecretValue.unsafe_plain_text(domain.base_url()),
+                "region": SecretValue.unsafe_plain_text(self.region),
+            },
+            removal_policy=RemovalPolicy.DESTROY,
+        )
 
         # Monthly prices: Eurostat publishes the HICP mid-month, the World Bank Pink Sheet early in the month.
         ingest = function("Ingest", INGEST_REPO, 1024, {"DATA_DIR": f"s3://{bucket.bucket_name}"}, timeout_s=300)
@@ -155,3 +197,4 @@ class AppStack(Stack):
 
         CfnOutput(self, "ApiUrl", value=api_url.url)
         CfnOutput(self, "WebUrl", value=web_url.url, description="Open this in a browser")
+        CfnOutput(self, "LoginDomain", value=domain.base_url(), description="Cognito hosted login (watchlist)")
