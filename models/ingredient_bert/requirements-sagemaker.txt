@@ -1,8 +1,10 @@
 # Installed by the SageMaker framework container before sagemaker_entry.py runs (torch is already in the image).
-transformers>=4.40
+# Pinned to what works with the image's torch 2.1 (pytorch-training:2.1.0-cpu-py310): an unpinned install
+# pulls transformers 5.x, which needs a newer torch and reports "PyTorch not found" (job failed 20 Nov).
+transformers>=4.40,<4.45
 duckdb>=1.1,<2
 pandas>=2.2
 pyyaml>=6.0
 python-dotenv>=1.0
 mlflow-skinny>=2.10
-numpy>=1.26
+numpy>=1.26,<2  # torch 2.1 is built against numpy 1.x

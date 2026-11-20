@@ -154,4 +154,5 @@ def agent_chat(req: ChatRequest):
     try:
         return agent.run(req.message, [t.model_dump() for t in req.history])
     except llm.LLMError as e:
+        agent.log_event("llm_error", error=str(e)[:200])  # counted by a CloudWatch metric filter + alarm
         raise HTTPException(status_code=502, detail=f"The language model is unavailable: {e}")

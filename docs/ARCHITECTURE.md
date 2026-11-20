@@ -1,0 +1,236 @@
+# FoodChain AI on AWS: architecture
+
+How the system is built on AWS, resource by resource. Everything here is defined as code in `infra/stacks/`
+(AWS CDK, Python) and deployed with one command, `bash infra/deploy.sh`. Region **us-east-1**, AWS Academy
+Learner Lab: every service runs as the pre-created IAM role **`LabRole`**, and no IAM roles or policies are created.
+Drawn from main at `1dd81a8` (20 Nov 2026). Costs and evidence: [CLOUD_REPORT.md](CLOUD_REPORT.md).
+
+## How it works, in short
+
+1. **Serving.** A user opens the website, a Next.js app in a Lambda container with a public HTTPS function URL.
+   It calls the API (FastAPI, also a Lambda container), which loads the product and exposure tables from the S3 data
+   lake into memory and runs the models. The AI agent in the API calls an external LLM (Groq, Gemini as fallback);
+   the keys are read from Secrets Manager at run time. Watchlists are stored in DynamoDB.
+2. **Fresh prices, validated.** Each month a Step Functions workflow downloads World Bank and Eurostat prices into a
+   `staging/` area, validates them, and only then publishes them to the live tables. If validation fails or a step
+   crashes, the live data stays as it was and SNS sends an alert.
+3. **Fresh products, validated.** Each week an ECS Fargate task reads only the Spanish rows of the 7.9 GB Open Food
+   Facts dump (too long a job for Lambda's 15 minutes), rebuilds the ingredient and exposure tables, validates them
+   and publishes them, with the same staging rule.
+4. **Alerts.** When a price refresh is published, an EventBridge rule runs a Lambda that checks the watchlists and
+   puts one message per alert on an SQS queue. Another Lambda sends them through SNS; a message that fails 3 times
+   goes to a dead-letter queue, which raises an alarm.
+5. **Operations.** CloudWatch keeps the logs, an error alarm per function and a dashboard. Glue and Athena give SQL
+   over the data lake. SageMaker training jobs (CPU) can be launched from a laptop and write the model to S3 (launchers exist for C1 and C7); the final models were trained locally on CPU.
+6. **Deploy.** From a laptop with fresh lab credentials: CDK writes the CloudFormation templates, the images are
+   pushed to ECR, the data is uploaded to S3, and CloudFormation deploys the five stacks in order.
+
+Nothing runs all the time: every service is pay-per-use, about $1.30 a month while deployed, plus cents per use.
+
+## Overview: the five stacks
+
+```mermaid
+flowchart LR
+  user(["User's browser"])
+  dev(["Team laptop<br/>infra/deploy.sh"])
+  ext(["External: Groq / Gemini LLM,<br/>World Bank, Eurostat,<br/>Hugging Face OFF dump"])
+
+  subgraph aws["AWS account · us-east-1 · every resource runs as LabRole"]
+    app["FoodChainApp<br/>website + API on Lambda,<br/>monthly ingest, alarms, dashboard"]
+    data["FoodChainData<br/>S3 data lake, Glue, Athena"]
+    pipe["FoodChainPipeline<br/>Step Functions validated<br/>price refresh, SNS"]
+    alerts["FoodChainAlerts<br/>DynamoDB watchlist,<br/>SQS + dead-letter queue"]
+    refresh["FoodChainRefresh<br/>Fargate weekly product<br/>refresh, own VPC"]
+    shared["Shared, outside the stacks<br/>ECR images, Secrets Manager,<br/>SageMaker training jobs"]
+  end
+
+  user -->|HTTPS| app
+  app --> data
+  app --> alerts
+  pipe --> data
+  pipe -->|SUCCEEDED event| alerts
+  refresh --> data
+  app --> ext
+  pipe --> ext
+  refresh --> ext
+  dev -->|CloudFormation| aws
+  dev --> shared
+  shared --> app
+```
+
+## 1. Serving path: website, API, agent
+
+```mermaid
+flowchart LR
+  user(["Browser"])
+
+  subgraph appstack["FoodChainApp"]
+    web["λ Web · Next.js standalone<br/>container, 1 GB, timeout 60 s<br/>function URL, no auth"]
+    api["λ Api · FastAPI + agent<br/>container, 2 GB, timeout 60 s<br/>function URL, no auth<br/>/tmp: LLM cache"]
+    alarms["CloudWatch<br/>3 error alarms, 1 per function<br/>dashboard FoodChainAI"]
+  end
+
+  subgraph datastack["FoodChainData"]
+    s3[("S3 data lake · private, encrypted, SSL only<br/>clean/ · features/ · models/")]
+  end
+
+  subgraph alertstack["FoodChainAlerts"]
+    ddb[("DynamoDB foodchain-watchlist<br/>key: commodity + subscriber<br/>on-demand, TTL expires_at")]
+  end
+
+  secret["Secrets Manager<br/>foodchain/llm-api-keys"]
+  ecr["ECR<br/>foodchain-web · foodchain-api"]
+  llm(["Groq LLM<br/>Gemini fallback"])
+
+  user -->|HTTPS| web
+  web -->|"server-side calls, API_URL"| api
+  api -->|"read tables + model files<br/>DuckDB httpfs"| s3
+  api -->|"read keys at run time"| secret
+  api -->|"/agent/chat tool loop"| llm
+  api -->|"/watchlist"| ddb
+  ecr -.->|image pull| web
+  ecr -.->|image pull| api
+  alarms -.-> web
+  alarms -.-> api
+```
+
+The browser only talks to the website; the website calls the API from the server. The first request after idle
+is a cold start (10–17 s on the final deploy, loading tables into memory); warm requests take well under a second.
+The account allows at most **10 Lambda executions at once**, shared by every function above and below.
+
+## 2. Data refreshes and alerts
+
+```mermaid
+flowchart TB
+  wb(["World Bank Pink Sheet<br/>Eurostat HICP"])
+  hf(["Hugging Face<br/>Open Food Facts dump, 7.9 GB"])
+
+  subgraph appstack["FoodChainApp"]
+    ruleM["EventBridge MonthlyIngest<br/>cron 06:00 UTC, day 20 · enabled"]
+    ingest["λ Ingest · container<br/>1 GB, 5 min, 1 retry"]
+  end
+
+  subgraph pipestack["FoodChainPipeline"]
+    ruleP["EventBridge MonthlyRefresh<br/>cron 06:00 UTC, day 20 · disabled until switched"]
+    subgraph sfn["Step Functions foodchain-price-refresh · timeout 30 min"]
+      s1["Ingest → staging/"] --> s2["Validate"] --> s3c{"valid?"}
+      s3c -->|yes| s4["Publish → clean/ + tables/"]
+    end
+    steps["λ PipelineSteps<br/>same image, 1 GB, 5 min<br/>2 retries per step, 30 s backoff"]
+    snsP["SNS topic Alerts<br/>e-mail subscription optional"]
+    alarmP["Alarm RefreshFailed"]
+  end
+
+  subgraph refreshstack["FoodChainRefresh"]
+    ruleW["EventBridge WeeklyRefresh<br/>Mondays 04:00 UTC · disabled until switched"]
+    subgraph vpc["VPC · 2 public subnets us-east-1a/b · no NAT gateway"]
+      task["ECS Fargate task foodchain-off-refresh<br/>cluster foodchain · 2 vCPU, 8 GB<br/>public IP, outbound-only security group<br/>off_spain → ingredients → exposure<br/>staging → validate → publish"]
+    end
+    logs["CloudWatch Logs<br/>/foodchain/off-refresh, 1 week"]
+  end
+
+  subgraph alertstack["FoodChainAlerts"]
+    ruleA["EventBridge AfterPriceRefresh<br/>on Step Functions SUCCEEDED"]
+    check["λ CheckWatchlists<br/>512 MB, 120 s"]
+    ddb[("DynamoDB<br/>foodchain-watchlist")]
+    q["SQS foodchain-alerts<br/>visibility 180 s"]
+    dlq["SQS foodchain-alerts-dlq<br/>after 3 failed receives, kept 14 days"]
+    send["λ SendAlerts · 512 MB, 30 s<br/>batch 10, max 2 at a time"]
+    snsA["SNS AlertTopic"]
+    alarmA["Alarm AlertsStuck"]
+  end
+
+  s3[("S3 data lake<br/>staging/ · clean/ · features/ · tables/")]
+  glue["Glue crawler foodchain-tables<br/>→ database foodchain"]
+  athena["Athena workgroup foodchain<br/>1 GB cap per query"]
+
+  ruleM --> ingest
+  ingest --> wb
+  ingest --> s3
+  ruleP --> s1
+  s1 & s2 & s4 -.->|invoke| steps
+  steps --> wb
+  steps --> s3
+  s3c -->|"no, or a step failed"| snsP
+  alarmP --> snsP
+  ruleW --> task
+  task --> hf
+  task --> s3
+  task -.-> logs
+  sfn -->|SUCCEEDED| ruleA
+  ruleA --> check
+  check --> ddb
+  check --> q
+  q --> send
+  q -->|3 failures| dlq
+  send --> snsA
+  dlq --> alarmA --> snsA
+  s3 -->|tables/| glue --> athena
+```
+
+- **Two monthly price paths exist on purpose.** `MonthlyIngest` (FoodChainApp) is the original direct ingestion and
+  is the live schedule. `MonthlyRefresh` (FoodChainPipeline) is the validated replacement; it is created disabled
+  and switched on with `-c pipeline_schedule=on` once it has run on AWS. It succeeded on 20 Nov (22 s: ingest 17 s,
+  validate 2 s, publish 2 s).
+- **The weekly product refresh** is also created disabled (`-c off_schedule=on`) and run by hand with the
+  `RunTaskCommand` stack output. On 20 Nov it failed when Hugging Face rate-limited AWS addresses; staging kept the
+  live data untouched. *Pending:* a Hugging Face token from Secrets Manager plus retries (Martí, #88).
+- **Alerts reach the alerts stack by name.** The rule matches the state machine `foodchain-price-refresh` by its
+  ARN instead of a cross-stack reference, so the pipeline stack can be updated or deleted on its own.
+
+## 3. Deploy and training, from a laptop
+
+```mermaid
+flowchart LR
+  subgraph laptop["Team laptop · fresh Learner Lab credentials"]
+    deploy["infra/deploy.sh"]
+    synth["1 · CDK synth<br/>bootstrap-free templates"]
+    upload["2 · upload_data.sh<br/>clean/ features/ models/"]
+    secretp["3 · put_llm_secret.py<br/>keys from .env"]
+    push["4 · push_images.sh<br/>docker buildx linux/amd64"]
+    smjob["models/*/sagemaker_job.py"]
+  end
+
+  cfn["CloudFormation<br/>FoodChainData → App → Pipeline<br/>→ Alerts → Refresh"]
+  s3[("S3 data lake")]
+  secret["Secrets Manager<br/>foodchain/llm-api-keys"]
+  ecr["ECR · foodchain-api, -web,<br/>-ingest, -off<br/>repo policy: Lambda may pull"]
+  sm["SageMaker training job<br/>CPU only: ml.m5 / ml.c5<br/>runtime cap 1 h, no spot, no VPC<br/>AWS PyTorch 2.1 CPU image"]
+
+  deploy --> synth --> cfn
+  deploy --> upload --> s3
+  deploy --> secretp --> secret
+  deploy --> push --> ecr
+  smjob -->|"code tarball + input manifest"| s3
+  smjob -->|create_training_job| sm
+  sm -->|"read clean/ · write model"| s3
+```
+
+- `cdk deploy` does not work in Learner Lab (it needs `iam:PassRole` on bootstrap roles), so CDK only writes the
+  templates and `aws cloudformation deploy` deploys them. CDK assets are unavailable for the same reason, which is
+  why images are built and pushed by script and referenced by tag.
+- The same command deployed the full system into a second teammate's lab on 20 Nov with no manual fixes (the
+  reproducibility check). `infra/teardown.sh` removes everything, bucket last.
+- SageMaker launchers exist for the C1 linker and C7 Ingredient BERT. Training jobs are not part of a stack: they
+  are started on demand from a laptop and stop by themselves.
+
+## Resources per stack
+
+| Stack | Resources |
+|---|---|
+| `FoodChainData` | S3 bucket (block public access, S3-managed encryption, SSL only, `raw/` expires after 90 days); Glue database `foodchain` and crawler `foodchain-tables` over `tables/`; Athena workgroup `foodchain` (results in `athena-results/`, 1 GB scan cap per query) |
+| `FoodChainApp` | Lambda `Api` (container `foodchain-api`, 2 GB, 60 s) and `Web` (container `foodchain-web`, 1 GB, 60 s), each with a public function URL; Lambda `Ingest` (container `foodchain-ingest`, 1 GB, 5 min) on EventBridge rule `MonthlyIngest`; 3 CloudWatch error alarms; dashboard `FoodChainAI` (invocations, errors, p90 duration) |
+| `FoodChainPipeline` | Step Functions state machine `foodchain-price-refresh` (ingest → validate → choice → publish, alerts on failure, 30 min timeout); Lambda `PipelineSteps` (`foodchain-ingest` image, other handler, 1 GB, 5 min); SNS topic `Alerts`; alarm `RefreshFailed`; EventBridge rule `MonthlyRefresh` (disabled by default) |
+| `FoodChainAlerts` | DynamoDB table `foodchain-watchlist` (on-demand, TTL); SQS queue `foodchain-alerts` and dead-letter queue `foodchain-alerts-dlq` (3 receives, 14 days); Lambdas `CheckWatchlists` and `SendAlerts` (`foodchain-ingest` image, 512 MB); SNS topic `AlertTopic`; alarm `AlertsStuck`; EventBridge rule `AfterPriceRefresh` |
+| `FoodChainRefresh` | VPC with 2 public subnets and no NAT gateway; outbound-only security group; ECS cluster `foodchain`; Fargate task definition `foodchain-off-refresh` (2 vCPU, 8 GB, `foodchain-off` image); log group `/foodchain/off-refresh` (1 week); EventBridge rule `WeeklyRefresh` (disabled by default) |
+| Outside the stacks | ECR repositories `foodchain-api`, `foodchain-web`, `foodchain-ingest`, `foodchain-off` (created by `push_images.sh`); secret `foodchain/llm-api-keys` (created by `put_llm_secret.py`); SageMaker training jobs (started by `models/*/sagemaker_job.py`); IAM role `LabRole` (pre-created by Learner Lab) |
+
+## Learner Lab rules that shaped this design
+
+| Rule | Design choice |
+|---|---|
+| No IAM roles or policies can be created | Every resource uses `LabRole`; EventBridge invokes Lambda through resource policies; bootstrap-free CDK |
+| No Bedrock, Amplify, CloudFront or Cognito | External LLM with keys in Secrets Manager; website on Lambda with a function URL; no login on the API (a known limitation) |
+| At most 10 concurrent Lambda executions | Pipeline steps run one at a time; the SQS consumer runs at most 2 at a time; the load test uses at most 4 parallel requests |
+| SageMaker: CPU instances only | Small models; training jobs on ml.m5 / ml.c5 with a 1-hour cap |
+| Hard credit cap; exceeding a limit can delete the account | Pay-per-use only: no EC2, RDS or NAT gateways; schedules created disabled until tested; one-command teardown |
