@@ -1,4 +1,4 @@
-# The 24 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes; q23-q24 with similar_flavor) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
+# The 30 scripted questions (20 written with the agent v0; q21-q22 added with find_substitutes; q23-q24 with similar_flavor; q25-q30 with harvest_risk, ingredient_functions, reformulate) for the agent (C10). Metric: task success = share of questions where ALL checks pass.
 # Run: python models/agent/evaluate.py   (baseline: --no-tools, the same LLM without our tools)
 #
 # Checks (all must pass):
@@ -174,3 +174,41 @@ questions:
     question: ¿Puedo cambiar el aceite de girasol por otro aceite sin que cambie el sabor?
     tools: [similar_flavor]
     contains_any: [[neutro, neutral, sin sabor, apenas sabor, no cambia, no cambiará]]
+
+  # --- harvest risk, functions, Copilot (added 20 Nov with harvest_risk / ingredient_functions / reformulate, #83) --
+  - id: q25
+    kind: lookup
+    question: Will the next cocoa harvest in Ghana be bad?
+    tools: [harvest_risk]
+    number_from: {tool: harvest_risk, args: {commodity: cocoa}, field: "countries.GHA.bad_harvest_probability_pct"}
+    contains_any: [[indicative, persistence, last year, rough, uncertain]]
+
+  - id: q26
+    kind: lookup
+    question: ¿Qué probabilidad hay de una mala cosecha de cacao en Costa de Marfil?
+    tools: [harvest_risk]
+    number_from: {tool: harvest_risk, args: {commodity: cocoa}, field: "countries.CIV.bad_harvest_probability_pct"}
+
+  - id: q27
+    kind: lookup
+    question: What does soy lecithin do in a chocolate spread?
+    tools: [ingredient_functions]
+    contains_any: [[emulsifier, emulsif]]
+
+  - id: q28
+    kind: lookup
+    question: ¿Para qué sirve el azúcar en unas galletas?
+    tools: [ingredient_functions]
+    contains_any: [[edulcor, endulz, dulzor, sweeten]]
+
+  - id: q29
+    kind: multi
+    question: How could Nocilla be made healthier?
+    tools: [search_products, reformulate]
+    contains_any: [[estimat, indicative, approximate], [suggest, test, not validated, proposal]]
+
+  - id: q30
+    kind: multi
+    question: ¿Cómo podría Nocilla llevar menos cacao?
+    tools: [search_products, reformulate]
+    contains_any: [[estimad, orientativ, indicativ, aproximad], [cacao]]
