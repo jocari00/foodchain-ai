@@ -232,6 +232,11 @@ during the checks:
 
 ![CloudWatch dashboard FoodChainAI](figures/cloud/cloudwatch-dashboard.png)
 
+**The live site** (final version, `/en/scenario`): cocoa +40% → +2.4% on the Spanish chocolate shelf after 12 months,
+and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% actual):
+
+![Live site: the cocoa +40% scenario and the 2024 backtest](figures/cloud/live-site-scenario.png)
+
 ## Resources per stack
 
 | Stack | Resources |
