@@ -1,5 +1,7 @@
 """Checks on the FoodChainApp template (no AWS account needed)."""
 
+import json
+
 import aws_cdk as cdk
 from aws_cdk.assertions import Match, Template
 
@@ -70,5 +72,24 @@ def test_monthly_ingestion_schedule_without_iam():
 
 def test_error_alarms_and_dashboard():
     t = template()
-    t.resource_count_is("AWS::CloudWatch::Alarm", 3)
+    t.resource_count_is("AWS::CloudWatch::Alarm", 4)  # 3 Lambda error alarms + the LLM-unavailable alarm
     t.resource_count_is("AWS::CloudWatch::Dashboard", 1)
+
+
+def test_observability_per_course_session_14():
+    """Own log groups with retention, log metric filters on the agent's JSON lines, saved Logs Insights queries, a RED
+    dashboard (p95, error %, account concurrency vs the lab limit) and X-Ray on the API, all without IAM."""
+    t = template()
+    t.resource_count_is("AWS::Logs::LogGroup", 2)
+    t.all_resources_properties("AWS::Logs::LogGroup", {"RetentionInDays": 7})
+    filters = [r["Properties"] for r in t.find_resources("AWS::Logs::MetricFilter").values()]
+    assert {f["MetricTransformations"][0]["MetricName"] for f in filters} == {
+        "AgentToolCalls", "AgentAnswers", "AgentAnswerMs", "LlmErrors"}
+    tool = next(f for f in filters if f["MetricTransformations"][0]["MetricName"] == "AgentToolCalls")
+    assert tool["MetricTransformations"][0]["Dimensions"] == [{"Key": "Tool", "Value": "$.tool"}]
+    t.resource_count_is("AWS::Logs::QueryDefinition", 4)
+    t.has_resource_properties("AWS::Lambda::Function", {"TracingConfig": {"Mode": "Active"}})
+    body = json.dumps(t.find_resources("AWS::CloudWatch::Dashboard"))
+    for needle in ("p95", "ConcurrentExecutions", "Learner Lab limit", "100 * eapi / iapi"):
+        assert needle in body, needle
+    t.resource_count_is("AWS::IAM::Policy", 0)

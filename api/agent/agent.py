@@ -14,6 +14,7 @@ Control logic (ours, not the LLM's):
 """
 
 import json
+import time
 
 from api.agent import language, llm, tools
 
@@ -53,8 +54,15 @@ harvest repeats. Only cocoa (Côte d'Ivoire, Ghana) is covered.
 Politely decline questions unrelated to food products and commodity prices."""
 
 
+def log_event(event: str, **fields):
+    """One JSON line per event on stdout. On Lambda it lands in CloudWatch Logs, where metric filters count tool
+    calls, failures and answer times (infra/stacks/app_stack.py, course session 14). No user text is logged."""
+    print(json.dumps({"event": event, **fields}, default=str), flush=True)
+
+
 def run(message: str, history: list[dict] | None = None) -> dict:
     """Answer one user message. Returns {answer, tool_calls, steps, stopped, model}."""
+    started = time.perf_counter()
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages += [{"role": h["role"], "content": h["content"]} for h in (history or [])[-MAX_HISTORY:]]
     lang = language.detect(message)
@@ -65,7 +73,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
     for step in range(1, MAX_STEPS + 1):
         reply = llm.chat(messages, tools.TOOLS)
         if not reply["tool_calls"]:
-            return _result(reply, trace, step, "answered")
+            return _result(reply, trace, step, "answered", started)
         messages.append({"role": "assistant", "content": reply["content"], "tool_calls": reply["tool_calls"]})
         for call in reply["tool_calls"]:
             name = call["function"]["name"]
@@ -75,6 +83,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
             except json.JSONDecodeError:
                 args, result = None, {"error": "arguments were not valid JSON"}
             trace.append({"tool": name, "args": args, "ok": "error" not in result, "result": result})
+            log_event("agent_tool", tool=name, ok="error" not in result)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result, default=str)})
 
     # Step limit reached: one last call without tools, so the user still gets an answer.
@@ -85,10 +94,12 @@ def run(message: str, history: list[dict] | None = None) -> dict:
         # Some models still try to call a tool here and the provider rejects it (Groq: HTTP 400, found in the
         # 29 Oct evaluation): give up politely instead of failing the whole request.
         reply = {"content": STEP_LIMIT_ANSWER, "tool_calls": []}
-    return _result(reply, trace, MAX_STEPS + 1, "step_limit")
+    return _result(reply, trace, MAX_STEPS + 1, "step_limit", started)
 
 
-def _result(reply: dict, trace: list[dict], steps: int, stopped: str) -> dict:
+def _result(reply: dict, trace: list[dict], steps: int, stopped: str, started: float) -> dict:
+    log_event("agent_answer", stopped=stopped, steps=steps, tools=len(trace), model=reply.get("model", llm.model_name()),
+              ms=round((time.perf_counter() - started) * 1000))
     return {
         "answer": (reply["content"] or "").strip() or "Sorry, I could not produce an answer.",
         "tool_calls": trace,
