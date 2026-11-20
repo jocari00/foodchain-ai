@@ -1,3 +1,5 @@
+import type { Locale } from "./i18n";
+
 // Calls to the FastAPI backend. Runs on the server (Server Components), so API_URL is not public.
 
 // Where the FastAPI backend lives. Set API_URL in production (e.g. on Vercel).
@@ -32,22 +34,27 @@ export type Product = {
   nutrition_100g: Record<string, number>;
 };
 
-async function getJson<T>(path: string): Promise<T | null> {
-  const response = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+// `lang` asks the API for product data (names, ingredients, categories) in that language; brands stay as they are.
+function withLang(path: string, lang?: Locale): string {
+  return lang ? `${path}${path.includes("?") ? "&" : "?"}lang=${lang}` : path;
+}
+
+async function getJson<T>(path: string, lang?: Locale): Promise<T | null> {
+  const response = await fetch(`${API_URL}${withLang(path, lang)}`, { cache: "no-store" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API ${path}: HTTP ${response.status}`);
   return response.json();
 }
 
-export async function searchProducts(q: string): Promise<ProductSummary[]> {
+export async function searchProducts(q: string, lang?: Locale): Promise<ProductSummary[]> {
   const data = await getJson<{ results: ProductSummary[] }>(
-    `/products/search?q=${encodeURIComponent(q)}&limit=30`,
+    `/products/search?q=${encodeURIComponent(q)}&limit=30`, lang,
   );
   return data?.results ?? [];
 }
 
-export function getProduct(code: string): Promise<Product | null> {
-  return getJson<Product>(`/products/${encodeURIComponent(code)}`);
+export function getProduct(code: string, lang?: Locale): Promise<Product | null> {
+  return getJson<Product>(`/products/${encodeURIComponent(code)}`, lang);
 }
 
 // "en:chocolate-spreads" -> "chocolate spreads"
@@ -97,8 +104,8 @@ export async function getCommodities(): Promise<Commodity[]> {
   return data?.commodities ?? [];
 }
 
-export async function runScenario(commodity: string, shockPct: number): Promise<Scenario | null> {
-  const response = await fetch(`${API_URL}/scenario`, {
+export async function runScenario(commodity: string, shockPct: number, lang?: Locale): Promise<Scenario | null> {
+  const response = await fetch(`${API_URL}${withLang("/scenario", lang)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ commodity, shock_pct: shockPct, limit: 50 }),
@@ -132,9 +139,9 @@ export type Substitutes = {
   note: string | null;
 };
 
-export function getSubstitutes(code: string, commodity: string): Promise<Substitutes | null> {
+export function getSubstitutes(code: string, commodity: string, lang?: Locale): Promise<Substitutes | null> {
   return getJson<Substitutes>(
-    `/products/${encodeURIComponent(code)}/substitutes?commodity=${encodeURIComponent(commodity)}&limit=5`,
+    `/products/${encodeURIComponent(code)}/substitutes?commodity=${encodeURIComponent(commodity)}&limit=5`, lang,
   );
 }
 
@@ -214,8 +221,8 @@ export type Risk = {
   model: { auc: number | null; baselines_auc: Record<string, number>; drivers: Record<string, number> } | null;
 };
 
-export async function getRadar(): Promise<Radar> {
-  return (await getJson<Radar>("/radar")) ?? { as_of: null, commodities: [] };
+export async function getRadar(lang?: Locale): Promise<Radar> {
+  return (await getJson<Radar>("/radar", lang)) ?? { as_of: null, commodities: [] };
 }
 
 export function getBacktest(commodity: string): Promise<Backtest | null> {
@@ -227,15 +234,23 @@ export async function getRisk(): Promise<Risk> {
 }
 
 // "2026-09" -> "Sep 2026"; "2026-09" -> "Sep '26" (short)
-export function monthLabel(month: string, short = false): string {
+export function monthLabel(month: string, short = false, lang: Locale = "en"): string {
   const [y, m] = month.split("-").map(Number);
-  const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString("en", { month: "short", timeZone: "UTC" });
+  const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString(lang, { month: "short", timeZone: "UTC" }).replace(".", "");
   return short ? `${name} '${String(y).slice(2)}` : `${name} ${y}`;
 }
 
 // 5.142 EUR/kg -> "€5.14"; 301.4 EUR/mt -> "€301"
-export function euro(value: number): string {
-  return value >= 100 ? `€${Math.round(value).toLocaleString("en")}` : `€${value.toFixed(2)}`;
+export function euro(value: number, lang: Locale = "en"): string {
+  const n = value >= 100 ? Math.round(value).toLocaleString(lang) : value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return lang === "es" ? `${n} €` : `€${n}`;
+}
+
+// +3.4% / -1.2% in either language (Spanish uses a decimal comma)
+export function pct(value: number | null, lang: Locale = "en", digits = 1): string {
+  if (value === null || value === undefined) return "n/a";
+  const n = Math.abs(value).toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${n}%`;
 }
 
 // "EUR/kg" -> "/kg", "EUR/mt" -> "/t"
@@ -257,8 +272,8 @@ export type ProductExposure = {
   }[];
 };
 
-export function getProductExposure(code: string, shockPct = 40): Promise<ProductExposure | null> {
-  return getJson<ProductExposure>(`/products/${encodeURIComponent(code)}/exposure?shock_pct=${shockPct}`);
+export function getProductExposure(code: string, shockPct = 40, lang?: Locale): Promise<ProductExposure | null> {
+  return getJson<ProductExposure>(`/products/${encodeURIComponent(code)}/exposure?shock_pct=${shockPct}`, lang);
 }
 
 // Reformulation Copilot (C9): POST /copilot/reformulate.
@@ -292,8 +307,8 @@ export type CopilotResult = {
   note?: string | null;
 };
 
-export async function reformulate(code: string, goal: CopilotGoal): Promise<CopilotResult | { error: string }> {
-  const response = await fetch(`${API_URL}/copilot/reformulate`, {
+export async function reformulate(code: string, goal: CopilotGoal, lang?: Locale): Promise<CopilotResult | { error: string }> {
+  const response = await fetch(`${API_URL}${withLang("/copilot/reformulate", lang)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code, goal, max_results: 3 }),

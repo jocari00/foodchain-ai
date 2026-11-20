@@ -5,16 +5,16 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AgentReply, AgentToolCall, ChatTurn } from "@/lib/api";
+import { dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
-const EXAMPLES = [
-  "¿Cuánto subiría la Nutella si el cacao sube un 40%?",
-  "Which products are most exposed to coffee prices?",
-  "Dame una alternativa a la Nocilla con menos cacao",
-];
+type T = Dictionary["chat"];
+
 
 type Message = ChatTurn & { reply?: AgentReply; error?: boolean };
 
-export default function Chat() {
+export default function Chat({ lang }: { lang: Locale }) {
+  // Read the dictionary here: its message functions can't be passed from a Server Component as props.
+  const t = dictionary(lang).chat;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,10 +36,10 @@ export default function Chat() {
       const data = await response.json();
       const answer: Message = response.ok
         ? { role: "assistant", content: data.answer, reply: data }
-        : { role: "assistant", content: errorText(data.detail), error: true };
+        : { role: "assistant", content: errorText(data.detail, t), error: true };
       setMessages((m) => [...m, answer]);
     } catch (error) {
-      setMessages((m) => [...m, { role: "assistant", content: `Could not reach the assistant: ${String(error)}`, error: true }]);
+      setMessages((m) => [...m, { role: "assistant", content: t.unreachable(String(error)), error: true }]);
     } finally {
       setBusy(false);
     }
@@ -49,9 +49,9 @@ export default function Chat() {
     <div className="chat">
       {messages.length === 0 && (
         <div className="stack">
-          <p className="small muted">Start with one of these, or write your own:</p>
+          <p className="small muted">{t.start}</p>
           <div className="row">
-            {EXAMPLES.map((q) => (
+            {t.examples.map((q) => (
               <button key={q} type="button" className="btn btn-quiet" onClick={() => send(q)}>{q}</button>
             ))}
           </div>
@@ -61,7 +61,7 @@ export default function Chat() {
       <ol className="chat-log" aria-live="polite">
         {messages.map((m, i) => (
           <li key={i} className={`chat-msg chat-${m.role}${m.error ? " chat-error" : ""}`}>
-            {m.role === "assistant" && m.reply && <Steps calls={m.reply.tool_calls} />}
+            {m.role === "assistant" && m.reply && <Steps calls={m.reply.tool_calls} t={t} lang={lang} />}
             <div className="prose">
               {/* The agent answers in Markdown (bold numbers, tables); the user's text is shown as typed. */}
               {m.role === "assistant" && !m.error ? <Markdown remarkPlugins={[remarkGfm]}>{m.content}</Markdown> : m.content}
@@ -69,12 +69,12 @@ export default function Chat() {
             {m.reply && (
               <p className="fine">
                 {m.reply.model}
-                {m.reply.stopped === "step_limit" && ", stopped at the step limit"}
+                {m.reply.stopped === "step_limit" && t.stepLimit}
               </p>
             )}
           </li>
         ))}
-        {busy && <li className="chat-msg chat-assistant muted">Checking our models…</li>}
+        {busy && <li className="chat-msg chat-assistant muted">{t.thinking}</li>}
       </ol>
 
       <form className="searchbar chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
@@ -82,25 +82,25 @@ export default function Chat() {
           className="input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about a product or a price shock, in any language"
+          placeholder={t.placeholder}
           maxLength={1000}
-          aria-label="Your question"
+          aria-label={t.label}
         />
-        <button className="btn" type="submit" disabled={busy || !input.trim()}>Ask</button>
+        <button className="btn" type="submit" disabled={busy || !input.trim()}>{t.ask}</button>
       </form>
     </div>
   );
 }
 
 // What the assistant looked up before answering, one readable line per tool call; raw data one click away.
-function Steps({ calls }: { calls: AgentToolCall[] }) {
-  if (calls.length === 0) return <p className="fine">Answered without looking anything up.</p>;
+function Steps({ calls, t, lang }: { calls: AgentToolCall[]; t: T; lang: Locale }) {
+  if (calls.length === 0) return <p className="fine">{t.noTools}</p>;
   return (
     <ol className="steps">
       {calls.map((call, i) => (
         <li key={i} className={call.ok ? undefined : "up"}>
           <details>
-            <summary>{describe(call)}</summary>
+            <summary>{describe(call, t, lang)}</summary>
             <pre className="raw">{JSON.stringify({ args: call.args, result: call.result }, null, 2)}</pre>
           </details>
         </li>
@@ -111,48 +111,50 @@ function Steps({ calls }: { calls: AgentToolCall[] }) {
 
 type Json = Record<string, unknown>;
 
-function describe(call: AgentToolCall): React.ReactNode {
+function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
   const args = (call.args ?? {}) as Json;
   const result = (call.result ?? {}) as Json;
-  if (!call.ok || result.error) return `${call.tool} failed: ${String(result.error ?? "error")}`;
+  if (!call.ok || result.error) return t.failed(call.tool, String(result.error ?? "error"));
   switch (call.tool) {
     case "search_products": {
       const n = Array.isArray(result.results) ? result.results.length : 0;
-      return `Searched products for “${String(args.query ?? "")}”: ${n} found`;
+      return t.searched(String(args.query ?? ""), n);
     }
     case "get_product": {
       const exposure = Array.isArray(result.commodity_exposure) ? (result.commodity_exposure as Json[]) : [];
       const parts = exposure.map((e) => `${Number(e.exposure_pct).toFixed(0)}% ${String(e.commodity)}`).join(", ");
       return (
         <>
-          Opened <Link className="link" href={`/products/${String(result.code ?? args.code)}`}>{String(result.name ?? args.code)}</Link>
+          {t.opened} <Link className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
           {parts && `: ${parts}`}
         </>
       );
     }
     case "list_commodities":
-      return "Listed the commodities we track";
+      return t.listed;
     case "run_scenario": {
       const change = result.category_price_change_pct as number | null;
       return (
         <>
-          Ran a price shock: <Link className="link" href={`/scenario?commodity=${String(args.commodity)}&shock=${Number(args.shock_pct)}`}>
+          {t.ranShock} <Link className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}&shock=${Number(args.shock_pct)}`)}>
             {String(args.commodity)} {Number(args.shock_pct) > 0 ? "+" : ""}{Number(args.shock_pct)}%
           </Link>
-          {change !== null && change !== undefined ? ` → ${change > 0 ? "+" : ""}${change.toFixed(2)}% on the shelf` : " (exposure only)"}
+          {change !== null && change !== undefined ? t.onShelf(`${change > 0 ? "+" : ""}${change.toLocaleString(lang, { maximumFractionDigits: 2 })}%`) : t.exposureOnly}
         </>
       );
     }
     case "find_substitutes": {
       const n = Array.isArray(result.substitutes) ? result.substitutes.length : 0;
-      return `Looked for alternatives with less ${String(args.commodity)}: ${n} found`;
+      return t.alternatives(String(args.commodity), n);
     }
+    case "similar_flavor":
+      return t.flavour(String(args.ingredient ?? args.name ?? ""));
     default:
       return call.tool;
   }
 }
 
-function errorText(detail: unknown): string {
-  if (typeof detail === "string") return `The assistant could not answer: ${detail}`;
-  return "The assistant could not answer. Try again in a moment.";
+function errorText(detail: unknown, t: T): string {
+  if (typeof detail === "string") return t.error(detail);
+  return t.errorGeneric;
 }

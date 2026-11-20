@@ -5,18 +5,18 @@ import {
   getProduct,
   getProductExposure,
   getSubstitutes,
-  signedPct,
-  tagLabel,
+  pct,
   type Ingredient,
   type Substitutes,
 } from "@/lib/api";
+import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
 // One product: what it is made of, how exposed it is to each commodity, what a world price shock would do to its
 // shelf price, and less-exposed alternatives in the same category.
 
 const SHOCK = 40;
 
-function IngredientList({ items, depth = 0 }: { items: Ingredient[]; depth?: number }) {
+function IngredientList({ items, label, lang, depth = 0 }: { items: Ingredient[]; label: string; lang: Locale; depth?: number }) {
   return (
     <ul className={depth ? "ingredients ingredients-nested" : "ingredients"}>
       {items.map((i, n) => (
@@ -25,35 +25,33 @@ function IngredientList({ items, depth = 0 }: { items: Ingredient[]; depth?: num
             <span>{i.text?.replaceAll("_", "")}</span>
             {i.percent_estimate != null && (
               <span className="ingredient-pct num">
-                {i.percent_estimate.toFixed(1)}%
-                {i.percent_declared != null && <span className="fine"> label {i.percent_declared}%</span>}
+                {i.percent_estimate.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                {i.percent_declared != null && <span className="fine"> {label} {i.percent_declared.toLocaleString(lang)}%</span>}
               </span>
             )}
           </span>
-          {i.ingredients.length > 0 && <IngredientList items={i.ingredients} depth={depth + 1} />}
+          {i.ingredients.length > 0 && <IngredientList items={i.ingredients} label={label} lang={lang} depth={depth + 1} />}
         </li>
       ))}
     </ul>
   );
 }
 
-function Alternatives({ name, commodity, result }: { name: string; commodity: string; result: Substitutes }) {
+function Alternatives({ name, commodity, result, t, lang }: { name: string; commodity: string; result: Substitutes; t: Dictionary["product"]; lang: Locale }) {
   return (
     <div className="stack">
-      <h3>
-        Less {name.toLowerCase()}, same kind of product
-      </h3>
+      <h3>{t.lessOf(name.toLowerCase())}</h3>
       {result.substitutes.length === 0 ? (
         <p className="small muted">{result.note}</p>
       ) : (
         <ul className="alt-list">
           {result.substitutes.map((s) => (
             <li key={s.code}>
-              <Link href={`/products/${s.code}`} className="alt-name">{s.name ?? s.code}</Link>
+              <Link href={path(lang, `/products/${s.code}`)} className="alt-name">{s.name ?? s.code}</Link>
               {s.brands && <span className="sub">{s.brands}</span>}
               <span className="alt-figures num">
                 <span style={{ color: `var(--${commodity})` }}>{s.exposure_pct.toFixed(0)}% {name.toLowerCase()}</span>
-                <span className="down">−{s.exposure_drop_pp.toFixed(0)} points</span>
+                <span className="down">{t.points(s.exposure_drop_pp.toFixed(0))}</span>
               </span>
             </li>
           ))}
@@ -63,28 +61,30 @@ function Alternatives({ name, commodity, result }: { name: string; commodity: st
   );
 }
 
-export default async function ProductPage(props: PageProps<"/products/[code]">) {
-  const { code } = await props.params;
-  const product = await getProduct(code);
+export default async function ProductPage(props: PageProps<"/[lang]/products/[code]">) {
+  const { code, lang: rawLang } = await props.params;
+  const lang = asLocale(rawLang);
+  const t = dictionary(lang).product;
+  const product = await getProduct(code, lang);
   if (!product) notFound();
-  const [commodities, exposure] = await Promise.all([getCommodities(), getProductExposure(code, SHOCK)]);
+  const [commodities, exposure] = await Promise.all([getCommodities(), getProductExposure(code, SHOCK, lang)]);
   const alternatives = (
-    await Promise.all(commodities.map(async (c) => ({ id: c.id, name: c.name, result: await getSubstitutes(code, c.id) })))
+    await Promise.all(commodities.map(async (c) => ({ id: c.id, name: commodityName(lang, c.id, c.name), result: await getSubstitutes(code, c.id, lang) })))
   ).filter((a): a is { id: string; name: string; result: Substitutes } => a.result !== null && a.result.exposure_pct > 0);
 
   const exposed = exposure?.commodities ?? [];
   const headline = exposed.find((c) => c.estimated_price_change_pct !== null) ?? null;
   const maxExposure = Math.max(1, ...exposed.map((c) => c.exposure_pct));
-  const category = tagLabel(product.categories.at(-1) ?? null);
+  const category = product.categories.at(-1) ?? null;
 
   return (
     <main className="page">
       <section className="split">
         <div className="head">
-          <Link href="/search" className="small muted">Products</Link>
+          <Link href={path(lang, "/search")} className="small muted">{t.products}</Link>
           <h1>{product.name ?? product.code}</h1>
           <p className="lead">
-            {[product.brands, category].filter(Boolean).join(", ") || "Unbranded"}
+            {[product.brands, category].filter(Boolean).join(", ") || t.unbranded}
           </p>
           <div className="row">
             {product.nutriscore && (
@@ -94,38 +94,35 @@ export default async function ProductPage(props: PageProps<"/products/[code]">) 
               </span>
             )}
             {product.nova_group && <span className="pill">NOVA {product.nova_group}</span>}
-            <span className="fine">Barcode {product.code}</span>
+            <span className="fine">{t.barcode(product.code)}</span>
           </div>
-          <Link className="btn" href={`/copilot?code=${product.code}`} style={{ alignSelf: "flex-start" }}>Reformulate this product</Link>
+          <Link className="btn" href={path(lang, `/copilot?code=${product.code}`)} style={{ alignSelf: "flex-start" }}>{t.reformulate}</Link>
         </div>
 
         <div className="stack">
           {headline ? (
             <div className="tag" aria-label="Estimated shelf-price change">
-              <span className="tag-name">If world {headline.name.toLowerCase()} rises {SHOCK}%</span>
+              <span className="tag-name">{t.ifRises(headline.name.toLowerCase(), SHOCK)}</span>
               <span className="tag-price">
-                {signedPct(headline.estimated_price_change_pct!)}
-                <small>in {exposure!.horizon_months} months</small>
+                {pct(headline.estimated_price_change_pct!, lang)}
+                <small>{t.inMonths(exposure!.horizon_months)}</small>
               </span>
               <span className="tag-foot">
-                <span>{headline.exposure_pct.toFixed(0)}% of this product is {headline.name.toLowerCase()}</span>
-                <Link href={`/scenario?commodity=${headline.commodity}&shock=${SHOCK}`}><b>Try another shock</b></Link>
+                <span>{t.shareOf(headline.exposure_pct.toFixed(0), headline.name.toLowerCase())}</span>
+                <Link href={path(lang, `/scenario?commodity=${headline.commodity}&shock=${SHOCK}`)}><b>{t.tryShock}</b></Link>
               </span>
             </div>
           ) : exposed.length > 0 ? (
-            <p className="note">
-              This product contains {exposed.map((c) => c.name.toLowerCase()).join(" and ")}, but our price models for
-              {exposed.length > 1 ? " them" : " it"} are not reliable enough to estimate a shelf-price change.
-            </p>
+            <p className="note">{t.notReliable(exposed.map((c) => c.name.toLowerCase()).join(t.and), exposed.length > 1)}</p>
           ) : (
-            <p className="note">No cocoa, coffee, sugar, wheat or sunflower oil found in this product&rsquo;s ingredients.</p>
+            <p className="note">{t.none}</p>
           )}
 
           {exposed.length > 0 && (
             <div className="panel">
               <div className="panel-head">
-                <h3>Commodity content</h3>
-                <span className="fine">Share of the whole product</span>
+                <h3>{t.content}</h3>
+                <span className="fine">{t.shareWhole}</span>
               </div>
               <div className="bars">
                 {exposed.map((c) => (
@@ -134,14 +131,11 @@ export default async function ProductPage(props: PageProps<"/products/[code]">) 
                     <span className="bar-track">
                       <span className="bar-fill" style={{ width: `${(c.exposure_pct / maxExposure) * 100}%`, background: `var(--${c.commodity})` }} />
                     </span>
-                    <span className="bar-value">{c.exposure_pct.toFixed(1)}%</span>
+                    <span className="bar-value">{c.exposure_pct.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</span>
                   </div>
                 ))}
               </div>
-              <p className="fine">
-                From the ingredient list: percentages printed on the label where there are any, Open Food Facts estimates
-                otherwise.
-              </p>
+              <p className="fine">{t.contentNote}</p>
             </div>
           )}
         </div>
@@ -150,21 +144,21 @@ export default async function ProductPage(props: PageProps<"/products/[code]">) 
       <section className="cols">
         <div className="panel">
           <div className="panel-head">
-            <h3>Ingredients</h3>
-            <span className="fine">Estimated share of the product</span>
+            <h3>{t.ingredients}</h3>
+            <span className="fine">{t.estShare}</span>
           </div>
-          <IngredientList items={product.ingredients} />
+          <IngredientList items={product.ingredients} label={t.label} lang={lang} />
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            <h3>Alternatives</h3>
-            <span className="fine">Same category, similar nutrition</span>
+            <h3>{t.alternatives}</h3>
+            <span className="fine">{t.sameCategory}</span>
           </div>
           {alternatives.length > 0 ? (
-            alternatives.map((a) => <Alternatives key={a.id} name={a.name} commodity={a.id} result={a.result} />)
+            alternatives.map((a) => <Alternatives key={a.id} name={a.name} commodity={a.id} result={a.result} t={t} lang={lang} />)
           ) : (
-            <p className="small muted">Nothing to swap: this product contains none of the commodities we track.</p>
+            <p className="small muted">{t.nothingToSwap}</p>
           )}
         </div>
       </section>
@@ -172,7 +166,7 @@ export default async function ProductPage(props: PageProps<"/products/[code]">) 
       {Object.keys(product.nutrition_100g).length > 0 && (
         <section className="panel">
           <div className="panel-head">
-            <h3>Nutrition per 100 g</h3>
+            <h3>{t.nutrition}</h3>
           </div>
           <div className="nutrition">
             {Object.entries(product.nutrition_100g).map(([name, value]) => (
