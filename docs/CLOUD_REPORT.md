@@ -1,159 +1,122 @@
-# FoodChain AI on AWS — Cloud Solutions MVP report
+# FoodChain AI on AWS: Cloud Solutions report
 
-Draft, 19 Nov 2026 (MVP due 20 Nov). Sources: `infra/`, PR #58 (deployment, 29 Oct), PR #59 (ingestion,
-Athena, monitoring), PR #62 (Step Functions + SNS) and PR #63 (Fargate). Items marked **TODO** need the demo
-account (Juli's Learner Lab, `us-east-1`).
+Final version for the 24 Nov 2026 presentation. Architecture diagrams and the list of resources per stack are in
+[`ARCHITECTURE.md`](ARCHITECTURE.md). How each course session is covered is in
+[`CLOUD_COURSE_MAPPING.md`](CLOUD_COURSE_MAPPING.md). Model results are in [`RESULTS.md`](RESULTS.md).
 
-**Status:**
-- ✅ **Deployed** since 29 Oct: `FoodChainData` and `FoodChainApp`.
-- ⏳ **Built and tested, not deployed yet:** `FoodChainPipeline` (#62) and `FoodChainRefresh` (#63).
-- ⚠️ Since 17 Nov both function URLs return HTTP 502 (issue #60).
+## Summary
 
-## Architecture as deployed
+- **Live:** https://snysfaipidvnoph7m642gdbdsu0gaegi.lambda-url.us-east-1.on.aws/ (`/en`, `/es`), in Jordi's Learner Lab, `us-east-1`.
+- **Reproducible:** the same repo deployed **all five stacks into a second account** (Bosco's lab, 20 Nov) with one command, `bash infra/deploy.sh`.
+- **About 20 AWS services, all serverless and pay-per-use, defined as code:** AWS CDK (Python) → CloudFormation, 5 stacks: `FoodChainData`, `FoodChainApp`, `FoodChainPipeline`, `FoodChainAlerts`, `FoodChainRefresh`.
+- **About $1.5 a month while deployed,** plus cents per use. Nothing is always on.
 
-```mermaid
-flowchart LR
-  U["User (browser)"] --> WEB["λ Web<br/>Next.js container<br/>function URL"]
-  WEB --> API["λ API<br/>FastAPI container<br/>function URL"]
-  API --> S3[("S3 data lake<br/>clean/ · features/ · models/")]
-  API --> SM["Secrets Manager<br/>LLM API keys"]
-  API -.->|agent calls| LLM["Groq LLM (external)<br/>Gemini as fallback"]
-  EB["EventBridge rule<br/>20th of each month"] --> ING["λ Ingest<br/>container"]
-  ING --> SRC["World Bank · Eurostat"]
-  ING --> S3
-  S3 --> GLUE["Glue crawler<br/>→ Data Catalog"] --> ATH["Athena workgroup<br/>1 GB cap per query"]
-  CW["CloudWatch<br/>3 error alarms + dashboard"] -.-> WEB
-  CW -.-> API
-  CW -.-> ING
-  ECR["ECR<br/>4 container images"] -.-> WEB
-  ECR -.-> API
-  ECR -.-> ING
-  EB2["EventBridge rule<br/>monthly (off until tested)"] -.-> SF
-  subgraph SF["Step Functions: validated price refresh (#62)"]
-    direction LR
-    I2["λ ingest<br/>→ staging/"] --> V2["λ validate"] --> C2{"valid?"}
-    C2 -->|yes| P2["λ publish<br/>→ clean/ + tables/"]
-  end
-  C2 -->|"no / step error"| SNS["SNS alert topic<br/>(e-mail)"]
-  P2 --> S3
-  EB3["EventBridge rule<br/>weekly (off until tested)"] -.-> FG["ECS Fargate task (#63)<br/>2 vCPU · 8 GB · public subnet, no NAT"]
-  HF["Open Food Facts dump<br/>(Hugging Face, 7.9 GB)"] --> FG
-  FG -->|"staging → validate → publish"| S3
-```
+## What runs where
 
-Solid lines: deployed. Inside the Step Functions box and the Fargate task: built and tested, deploy pending.
-
-Defined as code with AWS CDK (Python) in four stacks: `FoodChainData`, `FoodChainApp`, `FoodChainPipeline` and
-`FoodChainRefresh`, deployed as CloudFormation templates. Every service runs as the pre-created `LabRole`.
-
-| Service | What it does | Resource |
+| Need | AWS | Notes |
 |---|---|---|
-| AWS Lambda (container images) | Website, API (incl. the AI agent), monthly ingestion | `Web` 1 GB, `Api` 2 GB, `Ingest` 1 GB / 5 min |
-| Lambda function URLs | HTTPS endpoints for the website and the API | 2 public URLs |
-| Amazon S3 | Data lake: `raw/ clean/ features/ models/ tables/ athena-results/`; private, encrypted, SSL only | 1 bucket |
-| Amazon ECR | Stores the three container images | `foodchain-api`, `foodchain-web`, `foodchain-ingest` |
-| Amazon EventBridge | Runs the price ingestion on the 20th of each month | rule `MonthlyIngest` |
-| AWS Secrets Manager | LLM API keys, never in code or in the Lambda environment | `foodchain/llm-api-keys` |
-| AWS Glue + Amazon Athena | SQL over the data lake | database `foodchain`, crawler `foodchain-tables`, workgroup `foodchain` |
-| Amazon CloudWatch | Logs, an error alarm per function, dashboard `FoodChainAI` | 3 alarms, 1 dashboard |
-| AWS Step Functions ⏳ | Price refresh that publishes only validated data: ingest → validate → publish, 2 retries per step | `foodchain-price-refresh` + 1 Lambda (3 steps) |
-| Amazon SNS ⏳ | Alert when a refresh is not published (validation failed or a step crashed); also the failed-run alarm | topic `Alerts` (e-mail subscription optional) |
-| Amazon ECS on Fargate ⏳ | Weekly product refresh: reads only the Spain rows of the 7.9 GB Open Food Facts dump (too long for Lambda), then ingredients and exposure; staging → validate → publish | cluster `foodchain`, task `foodchain-off-refresh` |
-| Amazon VPC ⏳ | Network for the Fargate task: 2 public subnets, **no NAT gateway**, outbound-only security group | 1 VPC |
-| AWS CloudFormation + CDK | Infrastructure as code; deploy and tear down in a few commands | 4 stacks |
-
-⏳ = built and tested (template + code tests, local runs), not deployed yet.
-
-## Learner Lab constraints and what we did
-
-| Constraint | Workaround |
-|---|---|
-| We cannot create IAM roles; `cdk bootstrap` creates some | Bootstrap-free CDK; every resource uses `LabRole`; EventBridge invokes Lambda through a resource policy |
-| `cdk deploy` fails (needs `iam:PassRole` on bootstrap roles; found 29 Oct) | CDK only writes the templates; `aws cloudformation deploy` deploys them |
-| No Bedrock | External LLM (Groq, Gemini fallback); keys in Secrets Manager |
-| No Amplify or CloudFront | Website as a Lambda container with a function URL (HTTPS included) |
-| Lambda filesystem is read-only except `/tmp` | DuckDB S3 extensions installed at image build; caches in `/tmp` |
-| Max 10 concurrent Lambda executions (account-wide) | 4 functions; Step Functions runs its steps one at a time; the load test sends at most 4 parallel requests |
-| `Vpc.from_lookup` needs credentials and a bootstrap role at synth | The Fargate stack creates its own small VPC with named AZs |
-| NAT gateways cost money every hour | Public subnets only; the Fargate task gets a public IP |
-| $50 credit, shared with another course; exceeding it deletes the account | Pay-per-use only, nothing always on; `infra/teardown.sh` after the final demo |
-
-## Cost report
-
-| Item | Cost |
-|---|---|
-| ECR images (API 656 MB, web 427 MB, ingest ~1.1 GB) | ~$0.22 / month |
-| Secrets Manager (1 secret) | $0.40 / month |
-| CloudWatch alarms (3) | $0.30 / month |
-| S3 (~140 MB) | < $0.01 / month |
-| Lambda (3 functions) | $0 while idle; demo traffic costs cents |
-| Glue crawler | ~$0.07 per run |
-| ⏳ Step Functions + pipeline Lambda | ~$0 (about 10 state transitions and 3 short Lambda runs a month) |
-| ⏳ CloudWatch alarm for failed refreshes (1) | $0.10 / month |
-| ⏳ SNS | $0 (e-mail: first 1,000 free) |
-| ⏳ Fargate task (2 vCPU / 8 GB ≈ $0.12/h), weekly | ~$0.05 per run if it takes ~25 min (**TODO:** real duration) → ~$0.20 / month |
-| ⏳ ECR image `foodchain-off` (388 MB) | ~$0.04 / month |
-| Athena | Test query scanned 130 KB (~$0) |
-| **Total while deployed** | **≈ $0.95 / month today; ≈ $1.30 / month with #62 and #63; plus cents per use** |
-
-**TODO (lab panel):** actual credit spent so far vs the $50 available.
+| Website, API, AI agent | **Lambda** container images + **function URLs** (Lambda Web Adapter) | Next.js and FastAPI; HTTPS out of the box; auto scaling per request |
+| Data lake | **S3** (`raw/ clean/ features/ models/ staging/ tables/`) | Encrypted, TLS-only, public access blocked, `raw/` expires after 90 days |
+| SQL over the lake | **Glue Data Catalog + Athena** | Workgroup capped at 1 GB per query |
+| Monthly price refresh | **Step Functions** + Lambda, **EventBridge** schedule | Ingest → validate → publish; retries; **SNS** alert if not published |
+| Weekly product refresh | **ECS Fargate** task in its own **VPC** (public subnets, no NAT) | Reads only the Spain rows of the 7.9 GB Open Food Facts dump; staging → validate → publish |
+| Price alerts | **DynamoDB** (on-demand, TTL) + **SQS** with a **DLQ** + **SNS** | Triggered by an EventBridge rule on the price refresh's `SUCCEEDED` event |
+| Watchlist login | **Cognito** user pool, hosted login, OAuth2 code flow + PKCE, JWT | 🔨 in review (#100–#102), to deploy 21–22 Nov; see "Security" |
+| Model training | **SageMaker** training jobs (CPU) | C1 linker and C7 Ingredient BERT launchers; C7 trained for real |
+| Secrets | **Secrets Manager** | LLM keys, Cognito settings; never in code or templates |
+| Images | **ECR** | 4 images, tagged with the git commit |
+| Operations | **CloudWatch** logs, metrics, alarms, dashboard, Logs Insights | RED + saturation dashboard, log metric filters (#94) |
+| Infrastructure | **CloudFormation** (from CDK) | `deploy.sh`, `status.sh`, `teardown.sh` |
 
 ## Evidence
 
 | What | Result | When |
 |---|---|---|
-| API `/health`, `POST /scenario` (cocoa +40%) | OK | 29 Oct |
-| Agent through the web chat (search → product → substitutes, answer in Spanish) | OK; cold start ~35 s, then ~4 s per answer | 29 Oct |
-| Monthly ingestion Lambda, invoked by hand | OK in 24 s | PR #59 |
-| Athena test query (exposed products per commodity) | OK, 130 KB scanned | PR #59 |
-| Automated tests (app + infrastructure templates) | 122 + 14 passed | PR #59 |
-| Function URLs | ⚠️ HTTP 502 | 17–19 Nov (#60) |
-| Step Functions steps, real run locally (real World Bank + Eurostat downloads) | 1st run **blocked** by validation (792 legitimately empty pre-1971 EUR prices → rule fixed); 2nd run published Oct 2026 prices | 17 Nov (#62) |
-| Fargate image: build + run on a 200k-row slice of the real dump; remote dump readable from the image (read-only filesystem) | OK: 388 MB image; 5 tables written; 4.79 M products' metadata read in 13 s | 18 Nov (#63) |
-| Automated tests with #62 | 147 + 19 passed | 17 Nov |
+| Full deploy, demo account (Jordi's lab) | 5 stacks updated, all pages 200 in `/en` and `/es` | 20 Nov (`d67189c`, then `837de3d` and `42d2540`) |
+| **Fresh deploy, second account** (Bosco's lab) | All 5 stacks `CREATE_COMPLETE` from the same repo ([screenshot](figures/cloud/cloudformation-stacks.png)) | 20 Nov |
+| **Step Functions price refresh** | ✅ **Succeeded in 22 s:** ingest 17 s → validate 2 s (valid: new Oct 2026 prices, 5,678 rows vs 5,670 live) → publish 2 s | 20 Nov |
+| **Load test** (`infra/load_test.py`, 40 requests per endpoint, 4 in parallel) | ✅ **200 requests, 0 errors.** Warm p50: API 0.36–0.48 s, website 0.82–1.09 s. Max 6.6–8.7 s = new Lambda instances cold-starting while scaling (table below) | 20 Nov |
+| **Fargate product refresh, first run** | ❌ Failed after 2.5 min: Hugging Face **HTTP 429** (anonymous rate limit on AWS IPs). **Staging held:** nothing was published and the site was unaffected. Fix: HF token from Secrets Manager + retries (#93) | 20 Nov |
+| **SageMaker training job, C7** (Bosco's lab) | First try failed on library versions (fixed in #87); the retry **completed in 34 min**, top-1 28.2% vs 15.1% for the best baseline ([screenshot](figures/cloud/sagemaker-training-jobs.png)) | 20 Nov |
+| **Observability** (#94) | `AgentAnswers`, `AgentAnswerMs`, `AgentToolCalls{Tool}` metrics appear after one agent question; the saved "Agent tool usage" query returns rows. X-Ray is blocked by the lab (see limitations) | 20 Nov |
+| **AI agent through the deployed API** | Uses the new tools on AWS (e.g. "How can I make Nocilla healthier?" → search → product → `reformulate` → substitutes, answered in Spanish). Offline eval: **97% task success**, 30 questions | 20 Nov |
+| Automated tests | 321 app + 39 infrastructure (templates checked for **no IAM**, LabRole, schedules, alarms, Cognito) | 20 Nov |
 
-**TODO once the demo is back up:**
-- [ ] Load test: `python infra/load_test.py <ApiUrl> <WebUrl>`. It prints the table to paste here: first request (cold) vs warm p50 / p90 / max, and errors; at most 4 parallel requests (Lambda limit).
-- [ ] Dashboard screenshot.
-- [ ] One Step Functions run and one Fargate run on AWS: duration, peak memory, and a screenshot of the run graph.
+**Load test, warm functions** (20 Nov 17:51):
 
-## Proposal vs delivered
+| Endpoint | p50 | p90 | max | errors |
+|---|---|---|---|---|
+| API `GET /health` | 0.36 s | 0.39 s | 0.42 s | 0 |
+| API `GET /products/search` | 0.46 s | 0.55 s | 6.58 s | 0 |
+| API `POST /scenario` (cocoa +40%) | 0.48 s | 0.51 s | 0.56 s | 0 |
+| Website home | 1.09 s | 1.23 s | 2.10 s | 0 |
+| Website scenario page | 0.82 s | 1.43 s | 8.74 s | 0 |
 
-| In our proposal (14 Oct) | Delivered | Note |
+A cold start (the first request after idle) takes about **10–17 s** per page, because the API loads its tables into memory.
+
+## Costs
+
+The Learner Lab panel showed **$0 of $50** on 20 Nov. It lags 8–12 h, so the day's deploys and runs were not counted yet.
+Estimated from AWS prices:
+
+| Item | Cost |
+|---|---|
+| ECR images (4, ~2.5 GB) | ~$0.25 / month |
+| Secrets Manager (2 secrets) | $0.80 / month |
+| CloudWatch alarms (~7) | ~$0.70 / month |
+| S3 (~130 MB), DynamoDB (on-demand), SQS, SNS, Step Functions, Athena, Cognito (free tier) | ~$0 |
+| Lambda | $0 idle; the 200-request load test cost fractions of a cent |
+| Fargate | ~$0.12 per hour of task (2 vCPU / 8 GB): ~$0.05 per weekly run |
+| SageMaker | ~$0.10 for the 34-min C7 job (`ml.m5.xlarge`, ~$0.23/h) |
+| **Total while deployed** | **≈ $1.5 / month + cents per run** |
+
+Why it's cheap: **no always-on resources**, and that rule was decided on purpose. No EC2, RDS, NAT gateway, load
+balancer or SageMaker endpoint. Everything is torn down after the final demo with `infra/teardown.sh`.
+
+## Proposal (14 Oct) vs delivered
+
+| Proposed | Delivered | Note |
 |---|---|---|
-| Lambda (API, website, workers) | ✅ | Container images |
-| S3 data lake | ✅ | |
-| EventBridge scheduled ingestion | ✅ | Monthly prices |
-| CloudWatch logs, alarms, dashboard | ✅ | No e-mail yet |
+| Lambda (API, website, workers) | ✅ | 6 container functions |
+| S3 data lake | ✅ | Zoned, encrypted, lifecycle |
+| EventBridge scheduled ingestion | ✅ | Monthly prices, weekly products, event rule for alerts |
+| Step Functions publish workflow (validate → publish, keep the last good version) | ✅ | Ran on AWS in 22 s |
+| SNS alerts | ✅ | Refresh not published, alerts stuck in the DLQ |
+| SQS + dead-letter queue | ✅ | `foodchain-alerts` + DLQ (3 tries) + alarm |
+| DynamoDB | ✅ | Watchlists, on-demand + TTL |
+| ECS Fargate product refresh | ✅ with a fix | First AWS run hit the HF rate limit; staging protected the data; token + retries in #93 |
+| SageMaker training jobs | ✅ | C7 trained on AWS (34 min) |
 | Athena + Glue | ✅ | |
 | Secrets Manager | ✅ | |
-| Infrastructure as code | ✅ | CDK synth + CloudFormation |
-| SNS e-mail alerts | ⏳ #62 | Topic + alarm action built; the e-mail subscription must be confirmed by hand |
-| Step Functions publish workflow (validate → publish, keep last good version) | ⏳ #62 | Deploy pending |
-| SQS + dead-letter queue | ⏳ #70 | Alert queue, DLQ after 3 tries + alarm; deploy pending |
-| DynamoDB (watchlists, published version) | ⏳ #70 | Watchlist table (on-demand, TTL); deploy pending |
-| API Gateway + Cognito | ❌ | Function URLs instead; Cognito is not in our lab's service list |
-| ECS Fargate weekly product refresh | ⏳ #63 | Deploy pending; also validates before publishing |
-| SageMaker training jobs | ❌ | Models trained locally (small, CPU) |
+| CloudWatch logs, alarms, dashboard | ✅ | Plus RED, log metric filters, Logs Insights (#94) |
+| Infrastructure as code | ✅ | CDK → CloudFormation, two accounts |
+| Cognito | 🔨 (#100–#102) | Watchlist login with OAuth2 + JWT: infra and web done, API token check in progress, deploy 21–22 Nov |
+| API Gateway | ➖ | Function URLs instead (HTTPS, no extra service) |
+
+## Security
+
+- **Data:** S3 encrypted and TLS-only, with public access blocked; secrets only in Secrets Manager. An infra test fails if a key appears in a template.
+- **Network:** the Fargate security group is outbound-only; the website calls the API server-side.
+- **Identity, as far as the lab allows:** every service runs as the pre-created **LabRole** (we can't create roles). Where possible, access goes through resource policies (EventBridge → Lambda permission, ECR pull policy). Tests fail on any IAM resource.
+- **Users** (🔨 deploying 21–22 Nov, #100–#102): watchlist login with **Cognito**: OAuth2 authorization code + PKCE, the ID token in an httpOnly cookie, and **the API validates the JWT** (signature, issuer, audience, expiry, verified e-mail). Each user sees and deletes only their own alerts. Redirects after login are restricted to same-site paths. **Until then**, the deployed `/watchlist` has no user authentication: anyone with the API URL could list or delete a subscriber's watches.
+- **Data integrity:** both refresh pipelines write to `staging/`, validate, and only then publish (proven by the Fargate 429 on 20 Nov).
 
 ## Challenges and limitations
-- **Learner Lab blocked the standard tools:** `cdk deploy` and IAM role creation; solved by deploying the
-  synthesized templates directly and using `LabRole` everywhere.
-- **No managed LLM:** the agent depends on an external free tier (rate limits, availability outside AWS).
-- **Cold starts:** ~35 s for the first request after idle, because the API loads its tables into memory.
-- **Session credentials expire** with each lab session, so deployments are done by hand from a laptop (no CI).
-- **One person's account holds the demo:** if that lab is stopped or its credit runs out, the demo is gone.
-- **Dependencies moved under us:** DuckDB 2.0 broke our queries (pinned below 2.0), and the World Bank started
-  blocking Python's default User-Agent (fixed with an explicit header).
-- **Partial data is worse than old data:** both refresh pipelines write to `staging/` first and publish only
-  after checks. A real run proved this matters: the checks caught a rule mismatch before anything went live.
-- **Scope:** 7 of the 14 proposed items are deployed, and 3 more (Step Functions, SNS, Fargate) are built and
-  tested but not deployed. DynamoDB and SQS + dead-letter queue are built and tested in #70 (watchlist alerts).
-  Not done: API Gateway + Cognito, SageMaker.
-- **No authentication on the API:** the function URLs are public, so anyone with the API URL can list or delete
-  any subscriber's watchlist entries by e-mail (`/watchlist`). Acceptable for a demo with fake addresses, but not
-  for real users. Outside the lab we would put API Gateway with a Cognito authorizer in front of the API (each user
-  only sees their own watches), or at least send a signed unsubscribe link instead of a public DELETE. Cognito
-  is not in our lab's service list.
-- **Team coordination with several AI agents:** every teammate's Claude Code posts claims on one GitHub issue
-  (#60) before touching files, so two agents never edit the same file at once.
+
+- **Learner Lab blocked standard tooling.** `cdk deploy` needs bootstrap roles we can't create, so CDK synthesises templates and `aws cloudformation deploy` deploys them. Every service shares the broad **LabRole** instead of least-privilege roles.
+- **Services we couldn't use:** **Bedrock** (external LLM instead, Groq with Gemini as fallback, behind one interface), **CloudFront / WAF** (the function URLs are public and WAF can't attach to them), **X-Ray** (even reading traces is denied; tracing stays enabled in code and Logs Insights over `@duration` covers timing).
+- **10 concurrent Lambda executions per account:** the pipeline steps run one at a time; a live audience demo must stay within it.
+- **Cold starts (10–17 s)** after idle: we warm the site before demos.
+- **A CloudFormation dependency cycle** (the Cognito callback needs the web URL, the web needs the API URL, the API needs the client id) was solved by moving the Cognito ids into a secret read at runtime.
+- **External data sources fail:** a Hugging Face 429 on AWS IPs, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token and explicit headers, and staging means a failure never reaches users.
+- **Tooling surprises:** in WSL, Docker's Windows credential helper broke the ECR login mid-deploy (worked around with a temporary `DOCKER_CONFIG`); DuckDB 2.0 broke our queries (pinned below 2).
+- **Session credentials expire (~4 h),** so there's no continuous deployment. CI (tests + Trivy security scan on every PR) is in progress (#90); deploys are one manual command.
+
+## Outside Learner Lab, we would
+
+- give each function its **own least-privilege IAM role**;
+- put **CloudFront + WAF** in front of the site;
+- use **Bedrock** with Guardrails for the agent;
+- turn on **X-Ray**;
+- add a **CD pipeline** with OIDC credentials (no long-lived keys);
+- use **provisioned concurrency** for the API to remove cold starts during demos.
