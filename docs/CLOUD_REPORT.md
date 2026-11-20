@@ -39,8 +39,8 @@ Final version for the 24 Nov 2026 presentation. Architecture diagrams and the li
 | **Fargate product refresh, first run** | ❌ Failed after 2.5 min: Hugging Face **HTTP 429** (anonymous rate limit on AWS IPs). **Staging held:** nothing was published and the site was unaffected. Fix: HF token from Secrets Manager + retries (#93) | 20 Nov |
 | **SageMaker training job, C7** (Bosco's lab) | First try failed on library versions (fixed in #87); the retry **completed in 34 min**, top-1 28.2% vs 15.1% for the best baseline ([screenshot](figures/cloud/sagemaker-training-jobs.png)) | 20 Nov |
 | **Observability** (#94) | `AgentAnswers`, `AgentAnswerMs`, `AgentToolCalls{Tool}` metrics appear after one agent question; the saved "Agent tool usage" query returns rows. X-Ray is blocked by the lab (see limitations) | 20 Nov |
-| **AI agent through the deployed API** | Uses the new tools on AWS (e.g. "How can I make Nocilla healthier?" → search → product → `reformulate` → substitutes, answered in Spanish). Offline eval: **97% task success**, 30 questions | 20 Nov |
-| Automated tests | 321 app + 39 infrastructure (templates checked for **no IAM**, LabRole, schedules, alarms, Cognito) | 20 Nov |
+| **AI agent through the deployed API** | Uses the new tools on AWS (e.g. "How can I make Nocilla healthier?" → search → product → `reformulate` → substitutes, answered in Spanish). Offline eval: **97% task success (29/30)**. 24 of the questions were used during development; the 6 new ones all pass | 20 Nov |
+| Automated tests | **322 tests**, 39 of them on the infrastructure templates (checked for **no IAM**, LabRole, schedules, alarms, Cognito) | 20 Nov |
 
 **Load test, warm functions** (20 Nov 17:51):
 
@@ -110,7 +110,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **A CloudFormation dependency cycle** (the Cognito callback needs the web URL, the web needs the API URL, the API needs the client id) was solved by moving the Cognito ids into a secret read at runtime.
 - **External data sources fail:** a Hugging Face 429 on AWS IPs, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token and explicit headers, and staging means a failure never reaches users.
 - **Tooling surprises:** in WSL, Docker's Windows credential helper broke the ECR login mid-deploy (worked around with a temporary `DOCKER_CONFIG`); DuckDB 2.0 broke our queries (pinned below 2).
-- **Session credentials expire (~4 h),** so there's no continuous deployment. CI (tests + Trivy security scan on every PR) is in progress (#90); deploys are one manual command.
+- **Session credentials expire (~4 h),** so there's no continuous deployment; deploys are one manual command. CI on every PR (tests + Trivy security scan) is planned (#90).
 
 ## Outside Learner Lab, we would
 
