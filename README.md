@@ -1,5 +1,7 @@
 # FoodChain AI
 
+[![CI](https://github.com/jocari00/foodchain-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/jocari00/foodchain-ai/actions/workflows/ci.yml)
+
 Maps supermarket products to their exposure to global commodity shocks, predicts shelf-price impact, and suggests less-exposed substitutes. Plan: [docs/PLAN.md](docs/PLAN.md).
 
 ## Teammate setup (once, ~10 min)
