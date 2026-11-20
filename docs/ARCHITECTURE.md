@@ -239,9 +239,11 @@ flowchart LR
 | **AWS CDK** | Writes CloudFormation templates in Python | The whole infrastructure as Python code in `infra/stacks/`, **without bootstrap** (the lab blocks the roles bootstrap creates) |
 | **AWS IAM (LabRole)** | Permissions: who may do what | Every resource uses the lab's single pre-made role, **LabRole**; Learner Lab forbids creating roles |
 
-**Not used, and why:** Bedrock, Amplify, CloudFront and Cognito are not available in Learner Lab (so: an external
-LLM, a website on Lambda, function URLs, and no login on the API, a known limitation). EC2, RDS, NAT gateways and
-SageMaker endpoints are always on, which breaks the pay-per-use rule.
+**Not used, and why:** Bedrock, Amplify and CloudFront are not available in Learner Lab (so: an external LLM, a
+website on Lambda, function URLs). **Cognito** is reachable in the lab (listing user pools works; creating one was not
+tried), but we did not add login: the demo has no user accounts, so the API has no authentication, a known limitation
+whose fix is a Cognito user pool with an API Gateway authorizer. EC2, RDS, NAT gateways and SageMaker endpoints are
+always on, which breaks the pay-per-use rule.
 
 ## Evidence: the second lab on 20 Nov
 
@@ -282,7 +284,7 @@ and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% a
 | Rule | Design choice |
 |---|---|
 | No IAM roles or policies can be created | Every resource uses `LabRole`; EventBridge invokes Lambda through resource policies; bootstrap-free CDK |
-| No Bedrock, Amplify, CloudFront or Cognito | External LLM with keys in Secrets Manager; website on Lambda with a function URL; no login on the API (a known limitation) |
+| No Bedrock, Amplify or CloudFront | External LLM with keys in Secrets Manager; website on Lambda with a function URL |
 | At most 10 concurrent Lambda executions | Pipeline steps run one at a time; the SQS consumer runs at most 2 at a time; the load test uses at most 4 parallel requests |
 | SageMaker: CPU instances only | Small models; training jobs on ml.m5 / ml.c5 with a 1-hour cap |
 | Hard credit cap; exceeding a limit can delete the account | Pay-per-use only: no EC2, RDS or NAT gateways; schedules created disabled until tested; one-command teardown |
