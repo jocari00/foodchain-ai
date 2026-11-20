@@ -118,3 +118,60 @@ def test_radar_names_and_retail_labels():
     out = i18n.radar_response(radar, "es")["commodities"][0]
     assert out["name"] == "Trigo" and out["retail"]["label"] == "Pan y productos de panadería"
     assert out["retail"]["code"] == "CP01113" and out["price"]["unit"] == "$/mt"  # everything else untouched
+
+
+SCENARIO_NOTE = ("No reliable pass-through model for sugar yet (it does not beat simple baselines on 2024–2026 data), "
+                 "so only exposure is shown.")
+
+
+def test_notes_in_spanish_and_unknown_notes_stay_english():
+    assert i18n.note_text(SCENARIO_NOTE, "es", "sugar").startswith("Todavía no hay un modelo fiable de traslado al "
+                                                                  "precio para azúcar")
+    assert i18n.note_text("This product contains no sunflower oil that we can detect.", "es", "sunflower_oil") == \
+        "No detectamos aceite de girasol en este producto."
+    assert i18n.note_text("No clearly less-exposed product in this category.", "es").startswith("No hay ningún")
+    assert i18n.note_text("Something new the code says.", "es") == "Something new the code says."
+    assert i18n.note_text(SCENARIO_NOTE, "en", "sugar") == SCENARIO_NOTE and i18n.note_text(None, "es") is None
+
+
+def test_every_copilot_caveat_and_scenario_method_note_has_a_spanish_version():
+    from api import copilot, scenario
+    assert all(c in i18n.CAVEATS_ES for c in copilot.CAVEATS)
+    assert scenario.METHOD_NOTE in i18n.NOTES_ES
+
+
+def test_copilot_why_rebuilt_in_spanish(client):
+    result = {"product": {"code": "111", "name": "x"}, "commodity": "cocoa", "original": {"recipe": []},
+              "caveats": list(__import__("api.copilot", fromlist=["CAVEATS"]).CAVEATS), "note": None,
+              "reformulations": [{"recipe": [], "points_gained": 4, "exposure_cut_pp": 2.4, "why": "Moves ...",
+                                  "changes": [{"id": "en:sugar", "name": "Sucre", "from_pct": 55.0, "to_pct": 45.0},
+                                              {"id": "en:hazelnut", "name": "_noisettes_", "from_pct": 13.0,
+                                               "to_pct": 23.0}]}]}
+    out = i18n.copilot_response(result, "es")
+    assert out["reformulations"][0]["why"] == ("Pasa 10 puntos de azúcar a hazelnut. 4 puntos de Nutri-Score mejor, "
+                                               "2 pp menos de cacao. Todas las funciones originales siguen cubiertas.")
+    assert out["caveats"][2].startswith("Los cambios salen de una pequeña tabla")
+
+
+def test_risk_countries_and_the_cache_is_never_translated_in_place(monkeypatch):
+    from api import radar
+    cached = {"countries": [{"iso3": "CIV", "name": "Côte d'Ivoire", "commodity": "cocoa"}], "model": None}
+    monkeypatch.setattr(radar, "risk", lambda: cached)
+    client = TestClient(app)
+    assert client.get("/risk", params={"lang": "es"}).json()["countries"][0]["name"] == "Costa de Marfil"
+    assert client.get("/risk").json()["countries"][0]["name"] == "Côte d'Ivoire"  # English again
+    assert cached["countries"][0]["name"] == "Côte d'Ivoire"  # the cached object is untouched
+
+
+def test_radar_cache_is_never_translated_in_place(monkeypatch):
+    from api import radar
+    cached = {"as_of": "2026-10", "commodities": [
+        {"id": "cocoa", "name": "Cocoa", "retail": {"label": "Chocolate, cocoa and cocoa-based food products"},
+         "supply_risk": [{"iso3": "CIV", "name": "Côte d'Ivoire", "commodity": "cocoa"}]}]}
+    monkeypatch.setattr(radar, "radar", lambda: cached)
+    client = TestClient(app)
+    es = client.get("/radar", params={"lang": "es"}).json()["commodities"][0]
+    assert es["name"] == "Cacao" and es["supply_risk"][0]["name"] == "Costa de Marfil"
+    en = client.get("/radar").json()["commodities"][0]
+    assert en["name"] == "Cocoa" and en["supply_risk"][0]["name"] == "Côte d'Ivoire"
+    assert cached["commodities"][0]["supply_risk"][0]["name"] == "Côte d'Ivoire"

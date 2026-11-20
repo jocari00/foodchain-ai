@@ -149,6 +149,7 @@ def product_response(product: dict, lang: Lang) -> dict:
 def substitutes_response(result: dict, lang: Lang) -> dict:
     result["category"] = category_name(result.get("category"), lang)
     _product_rows(result.get("substitutes") or [], lang)
+    result["note"] = note_text(result.get("note"), lang, result.get("commodity"))
     return result
 
 
@@ -163,6 +164,7 @@ def scenario_response(result: dict, lang: Lang) -> dict:
     if isinstance(result.get("category"), dict) and "label" in result["category"]:
         result["category"]["label"] = retail_label(result["commodity"], lang, result["category"]["label"])
     _product_rows(result.get("products") or [], lang)
+    result["note"] = note_text(result.get("note"), lang, result.get("commodity"))
     return result
 
 
@@ -178,6 +180,8 @@ def radar_response(result: dict, lang: Lang) -> dict:
                 c[key]["label"] = retail_label(commodity, lang, c[key]["label"])
         if "label" in c:
             c["label"] = retail_label(commodity, lang, c["label"])
+        for country in c.get("supply_risk") or []:
+            country["name"] = country_name(country["name"], lang)
     return result
 
 
@@ -195,4 +199,103 @@ def copilot_response(result: dict, lang: Lang) -> dict:
     for items in lists:
         for item in items:
             item["name"] = ingredient_name(item.get("id"), item.get("name"), lang)
+    if lang == "es":
+        for r in result.get("reformulations") or []:
+            if "why" in r:
+                r["why"] = why_text(r, result.get("commodity"), lang)
+        result["caveats"] = [CAVEATS_ES.get(c, c) for c in result.get("caveats") or []]
+        result["note"] = note_text(result.get("note"), lang)
+    return result
+
+
+# --- generated sentences (#83 part 2): fixed Spanish templates, no machine translation -------------------------
+# English sentences we don't recognise stay in English rather than being half-translated.
+
+NOTES_ES = {
+    # api/scenario.py METHOD_NOTE
+    "Pass-through is estimated per retail category (Eurostat index for Spain) and scaled by each product's commodity "
+    "exposure relative to the category's typical exposure. It is an estimate, not a forecast of a specific product's "
+    "price.":
+        "El traslado al precio se estima por categoría de venta (índice de Eurostat para España) y se escala según la "
+        "exposición de cada producto a la materia prima respecto a la exposición típica de la categoría. Es una "
+        "estimación, no una previsión del precio de un producto concreto.",
+    # models/substitutes/finder.py
+    "This product has no nutrition data, so similar products cannot be found.":
+        "Este producto no tiene datos nutricionales, así que no se pueden buscar productos similares.",
+    "Not enough similar products in its categories to suggest alternatives.":
+        "No hay suficientes productos similares en sus categorías para sugerir alternativas.",
+    "No clearly less-exposed product in this category.":
+        "No hay ningún producto claramente menos expuesto en esta categoría.",
+    # api/copilot.py
+    "No reformulation passed every constraint and improved the goal for this product.":
+        "Ninguna reformulación cumplió todas las restricciones y mejoró el objetivo para este producto.",
+    # api/radar.py
+    "No backtest for this commodity yet.": "Todavía no hay backtest para esta materia prima.",
+}
+
+CAVEATS_ES = {
+    "Nutrition is estimated from per-ingredient profiles learned on Open Food Facts, not measured. On held-out products "
+    "the grade computed from the estimated nutrients equals the grade from the real nutrients only 45% of the time, so "
+    "read the Nutri-Score change as a direction and a relative gain, not as a new letter grade.":
+        "La nutrición se estima a partir de perfiles por ingrediente aprendidos en Open Food Facts; no está medida. En "
+        "productos de prueba, la nota calculada con los nutrientes estimados coincide con la de los nutrientes reales "
+        "solo el 45% de las veces: lee el cambio de Nutri-Score como una dirección y una mejora relativa, no como una "
+        "nueva letra.",
+    "Flavour similarity (C8) and the Ingredient BERT plausibility (C7) are not checked in v0; plausibility is how often "
+    "the ingredients appear together in OFF products.":
+        "La similitud de sabor (C8) y la plausibilidad de Ingredient BERT (C7) no se comprueban en la v0; la "
+        "plausibilidad es la frecuencia con la que los ingredientes aparecen juntos en productos de OFF.",
+    "Swaps come from a small hand-written table. A proposal is a suggestion to test, not a validated recipe.":
+        "Los cambios salen de una pequeña tabla escrita a mano. Una propuesta es una sugerencia para probar, no una "
+        "receta validada.",
+}
+
+COUNTRIES_ES = {"Côte d'Ivoire": "Costa de Marfil", "Ghana": "Ghana", "Ecuador": "Ecuador", "Cameroon": "Camerún",
+                "Nigeria": "Nigeria", "Indonesia": "Indonesia", "Brazil": "Brasil", "Colombia": "Colombia"}
+
+
+def note_text(note: str | None, lang: Lang, commodity: str | None = None) -> str | None:
+    """A generated note in `lang`. Notes that name a commodity are rebuilt from it; unknown notes stay English."""
+    if note is None or lang == "en":
+        return note
+    if note in NOTES_ES:
+        return NOTES_ES[note]
+    if commodity and note.startswith("No reliable pass-through model for "):
+        return (f"Todavía no hay un modelo fiable de traslado al precio para {commodity_name(commodity, 'es').lower()} "
+                "(no supera a referencias simples con datos de 2024–2026), así que solo se muestra la exposición.")
+    if commodity and note.startswith("This product contains no "):
+        return f"No detectamos {commodity_name(commodity, 'es').lower()} en este producto."
+    return note
+
+
+def why_text(reformulation: dict, commodity: str | None, lang: Lang) -> str:
+    """The Copilot's one-line explanation, rebuilt from the proposal's own fields (same logic as copilot.why)."""
+    if lang == "en":
+        return reformulation["why"]
+    changed = reformulation.get("changes") or []
+    down = [c for c in changed if c["to_pct"] < c["from_pct"]]
+    up = [c for c in changed if c["to_pct"] > c["from_pct"]]
+    parts = []
+    if down and up:
+        parts.append(f"Pasa {down[0]['from_pct'] - down[0]['to_pct']:.0f} puntos de {down[0]['name']} a {up[0]['name']}")
+    effects = []
+    gained = reformulation.get("points_gained") or 0
+    if gained:
+        effects.append(f"{abs(gained)} punto{'s' if abs(gained) != 1 else ''} de Nutri-Score "
+                       f"{'mejor' if gained > 0 else 'peor'}")
+    cut = reformulation.get("exposure_cut_pp") or 0
+    if commodity and cut:
+        effects.append(f"{abs(cut):.0f} pp {'menos' if cut > 0 else 'más'} de {commodity_name(commodity, 'es').lower()}")
+    sentence = ". ".join(parts + ([", ".join(effects)] if effects else []))
+    return (sentence[:1].upper() + sentence[1:] + ". " if sentence else "") + \
+        "Todas las funciones originales siguen cubiertas."
+
+
+def country_name(name: str, lang: Lang) -> str:
+    return COUNTRIES_ES.get(name, name) if lang == "es" else name
+
+
+def risk_response(result: dict, lang: Lang) -> dict:
+    for c in result.get("countries") or []:
+        c["name"] = country_name(c["name"], lang)
     return result
