@@ -214,6 +214,24 @@ flowchart LR
 - SageMaker launchers exist for the C1 linker and C7 Ingredient BERT; the C7 job ran on 20 Nov in the second lab (ml.c5.xlarge, 10 epochs, 2,022 billable seconds, ~$0.12, top-1 28.2% vs 15.1% for the best baseline). Training jobs are not part of a stack: they
   are started on demand from a laptop and stop by themselves.
 
+## Evidence: the second lab on 20 Nov
+
+Screenshots from the reproducibility deploy in Bosco's Learner Lab (account details cropped out).
+
+**All five stacks deployed by `infra/deploy.sh`** (CloudFormation; the sixth stack is Learner Lab's own):
+
+![CloudFormation: the five FoodChain stacks in CREATE_COMPLETE](figures/cloud/cloudformation-stacks.png)
+
+**C7 Ingredient BERT trained as a SageMaker job:** the first try failed on library versions (2 minutes,
+fixed in #87), the retry completed in 34 minutes (top-1 28.2% vs 15.1% for the best baseline):
+
+![SageMaker: the failed first try and the completed training job](figures/cloud/sagemaker-training-jobs.png)
+
+**CloudWatch dashboard `FoodChainAI`:** invocations, errors and p90 duration of the three FoodChainApp Lambdas
+during the checks:
+
+![CloudWatch dashboard FoodChainAI](figures/cloud/cloudwatch-dashboard.png)
+
 ## Resources per stack
 
 | Stack | Resources |
