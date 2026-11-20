@@ -271,3 +271,13 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .lang-switch a { padding: 4px 8px; opacity: 0.6; border-radius: 2px; }
 .lang-switch a[aria-current="true"] { opacity: 1; background: rgb(255 255 255 / 0.14); }
 .lang-switch a:hover { opacity: 1; }
+
+/* ---- Login + watch ---- */
+.auth-link { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; white-space: nowrap; opacity: 0.85; }
+.auth-link a, a.auth-link { padding: 4px 10px; border: 1px solid rgb(255 255 255 / 0.25); border-radius: 2px; }
+.auth-link a:hover, a.auth-link:hover { opacity: 1; background: rgb(255 255 255 / 0.1); }
+.auth-email { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) { .auth-email { display: none; } }
+.watch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.watch-row:last-of-type { border-bottom: 0; }

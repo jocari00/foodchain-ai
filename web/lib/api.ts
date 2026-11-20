@@ -325,3 +325,17 @@ export async function reformulate(code: string, goal: CopilotGoal, lang?: Locale
 export function cleanName(name: string): string {
   return name.replaceAll("_", "").trim();
 }
+
+// The logged-in user's watches (#100): the API reads the e-mail from the token, so no subscriber is sent.
+export type Watch = { commodity: string; threshold_pct: number };
+
+export async function getMyWatches(token: string): Promise<Watch[]> {
+  try {
+    const response = await fetch(`${API_URL}/watchlist`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!response.ok) return [];
+    const data: { watches?: Watch[] } = await response.json();
+    return data.watches ?? [];
+  } catch {
+    return [];
+  }
+}
