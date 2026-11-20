@@ -240,8 +240,8 @@ flowchart LR
 | **AWS IAM (LabRole)** | Permissions: who may do what | Every resource uses the lab's single pre-made role, **LabRole**; Learner Lab forbids creating roles |
 
 **Not used, and why:** Bedrock, Amplify and CloudFront are not available in Learner Lab (so: an external LLM, a
-website on Lambda, function URLs). **Cognito** is reachable in the lab (listing user pools works; creating one was not
-tried), but we did not add login: the demo has no user accounts, so the API has no authentication, a known limitation
+website on Lambda, function URLs). **Cognito** is usable in the lab (creating a user pool, an app client and a hosted login
+domain all worked in a test on 20 Nov), but we did not add login: the demo has no user accounts, so the API has no authentication, a known limitation
 whose fix is a Cognito user pool with an API Gateway authorizer. EC2, RDS, NAT gateways and SageMaker endpoints are
 always on, which breaks the pay-per-use rule.
 
