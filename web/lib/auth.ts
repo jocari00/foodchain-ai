@@ -8,6 +8,12 @@ import { API_URL } from "./api";
 export const TOKEN_COOKIE = "fc_id";
 const FLOW_COOKIE = "fc_login"; // state + PKCE verifier + where to return, for the few minutes of the login
 
+/** Only a path on this site: "/es/products/1" yes; "//evil.com", "/\\evil.com" or "https://…" become "/".
+ * Blocks open redirects through ?returnTo= and the watch form's `back` field. */
+export function safePath(path: string | null | undefined): string {
+  return typeof path === "string" && /^\/(?![\/\\])/.test(path) ? path : "/";
+}
+
 export type AuthConfig = { enabled: boolean; domain?: string; clientId?: string; region?: string };
 
 export async function authConfig(): Promise<AuthConfig> {
@@ -34,7 +40,7 @@ export async function startLogin(config: AuthConfig, redirectUri: string, return
   const state = base64url(randomBytes(16));
   const verifier = base64url(randomBytes(32));
   const challenge = base64url(createHash("sha256").update(verifier).digest());
-  (await cookies()).set(FLOW_COOKIE, JSON.stringify({ state, verifier, returnTo }), {
+  (await cookies()).set(FLOW_COOKIE, JSON.stringify({ state, verifier, returnTo: safePath(returnTo) }), {
     httpOnly: true, secure: redirectUri.startsWith("https"), sameSite: "lax", path: "/", maxAge: 600,
   });
   const params = new URLSearchParams({
@@ -64,7 +70,7 @@ export async function finishLogin(config: AuthConfig, redirectUri: string, code:
   jar.set(TOKEN_COOKIE, tokens.id_token, {
     httpOnly: true, secure: redirectUri.startsWith("https"), sameSite: "lax", path: "/", maxAge: tokens.expires_in,
   });
-  return flow.returnTo && flow.returnTo.startsWith("/") ? flow.returnTo : "/";
+  return safePath(flow.returnTo);
 }
 
 /** The logged-in user's e-mail, read from the ID token for display only (the API verifies the token). */
