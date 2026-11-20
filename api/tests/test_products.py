@@ -40,7 +40,7 @@ def test_search_by_name_prefers_spanish_name(client):
     results = client.get("/products/search", params={"q": "cacao"}).json()["results"]
     assert [r["code"] for r in results] == ["111"]
     assert results[0]["name"] == "Crema de cacao"
-    assert results[0]["category"] == "en:chocolate-spreads"
+    assert results[0]["category"] == "Chocolate spreads"  # a readable label (#81), not the raw OFF tag
 
 
 def test_search_by_brand_and_skips_products_without_ingredients(client):
