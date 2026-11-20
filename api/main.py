@@ -1,5 +1,7 @@
 """FoodChain AI backend. Each model will be exposed as an endpoint here."""
 
+import copy
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -91,7 +93,8 @@ def list_commodities():
 def get_radar(lang: i18n.Lang = "en"):
     """FoodChain Radar: per commodity, world price history and changes, the Spanish retail index, exposure, risk."""
     try:
-        return i18n.radar_response(radar.radar(), lang)
+        # radar() and risk() are cached: translate a copy, never the cached object.
+        return i18n.radar_response(copy.deepcopy(radar.radar()), lang)
     except products.DataNotAvailable as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -118,9 +121,9 @@ def get_product_exposure(code: str, shock_pct: float = Query(40, ge=-90, le=500)
 
 
 @app.get("/risk")
-def get_risk():
+def get_risk(lang: i18n.Lang = "en"):
     """C4 supply-shock detector: probability of a bad next harvest per producing country, and the model's AUC."""
-    return radar.risk()
+    return i18n.risk_response(copy.deepcopy(radar.risk()), lang)
 
 
 @app.post("/scenario")
