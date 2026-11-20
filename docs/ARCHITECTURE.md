@@ -21,7 +21,7 @@ Drawn from main at `1dd81a8` (20 Nov 2026). Costs and evidence: [CLOUD_REPORT.md
    puts one message per alert on an SQS queue. Another Lambda sends them through SNS; a message that fails 3 times
    goes to a dead-letter queue, which raises an alarm.
 5. **Operations.** CloudWatch keeps the logs, an error alarm per function and a dashboard. Glue and Athena give SQL
-   over the data lake. SageMaker training jobs (CPU) can be launched from a laptop and write the model to S3 (launchers exist for C1 and C7); the final models were trained locally on CPU.
+   over the data lake. SageMaker training jobs (CPU) are launched from a laptop and write the model to S3: C7 Ingredient BERT was trained this way (20 Nov, 34 min, ~$0.12); the other models were trained locally on CPU.
 6. **Deploy.** From a laptop with fresh lab credentials: CDK writes the CloudFormation templates, the images are
    pushed to ECR, the data is uploaded to S3, and CloudFormation deploys the five stacks in order.
 
@@ -211,7 +211,7 @@ flowchart LR
   why images are built and pushed by script and referenced by tag.
 - The same command deployed the full system into a second teammate's lab on 20 Nov with no manual fixes (the
   reproducibility check). `infra/teardown.sh` removes everything, bucket last.
-- SageMaker launchers exist for the C1 linker and C7 Ingredient BERT. Training jobs are not part of a stack: they
+- SageMaker launchers exist for the C1 linker and C7 Ingredient BERT; the C7 job ran on 20 Nov in the second lab (ml.c5.xlarge, 10 epochs, 2,022 billable seconds, ~$0.12, top-1 28.2% vs 15.1% for the best baseline). Training jobs are not part of a stack: they
   are started on demand from a laptop and stop by themselves.
 
 ## Resources per stack
