@@ -228,9 +228,14 @@ fixed in #87), the retry completed in 34 minutes (top-1 28.2% vs 15.1% for the b
 ![SageMaker: the failed first try and the completed training job](figures/cloud/sagemaker-training-jobs.png)
 
 **CloudWatch dashboard `FoodChainAI`:** invocations, errors and p90 duration of the three FoodChainApp Lambdas
-during the checks:
+during the checks (the version before #94, which added the RED / golden-signals dashboard):
 
 ![CloudWatch dashboard FoodChainAI](figures/cloud/cloudwatch-dashboard.png)
+
+**The live site** (final version, `/en/scenario`): cocoa +40% → +2.4% on the Spanish chocolate shelf after 12 months,
+and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% actual):
+
+![Live site: the cocoa +40% scenario and the 2024 backtest](figures/cloud/live-site-scenario.png)
 
 ## Resources per stack
 
