@@ -13,6 +13,7 @@ openpyxl>=3.1
 # Tests
 pytest>=8.0
 httpx>=0.28
+PyJWT[crypto]>=2.8  # Cognito ID tokens for the watchlist login (api/auth.py)
 
 # Model training
 mlflow-skinny>=2.10

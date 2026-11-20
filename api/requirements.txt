@@ -8,3 +8,4 @@ numpy>=1.26
 pandas>=2.2
 httpx>=0.28  # LLM calls (api/agent/llm.py)
 boto3>=1.35  # reads the LLM keys from Secrets Manager on AWS (api/config.py)
+PyJWT[crypto]>=2.8  # verifies the Cognito ID token of the watchlist login (api/auth.py, #100)
