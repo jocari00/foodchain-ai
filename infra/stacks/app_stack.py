@@ -9,13 +9,14 @@ Learner Lab rules (docs/PLAN.md → "Learner Lab constraints"):
 - No SNS e-mail alerts yet (a subscription needs someone to confirm it by e-mail): alarms show in the console.
 """
 
-from aws_cdk import CfnOutput, Duration, Stack
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
@@ -28,8 +29,8 @@ class AppStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
         lab_role = iam.Role.from_role_name(self, "LabRole", "LabRole", mutable=False)
 
-        def function(name: str, repo: str, memory_mb: int, environment: dict,
-                     timeout_s: int = 60) -> lambda_.DockerImageFunction:
+        def function(name: str, repo: str, memory_mb: int, environment: dict, timeout_s: int = 60,
+                     log_group: logs.ILogGroup | None = None, tracing: bool = False) -> lambda_.DockerImageFunction:
             return lambda_.DockerImageFunction(
                 self,
                 name,
@@ -42,9 +43,19 @@ class AppStack(Stack):
                 timeout=Duration.seconds(timeout_s),
                 environment=environment,
                 description=f"FoodChain AI {name.lower()} ({image_tag})",
+                log_group=log_group,
+                # X-Ray traces (course session 14): LabRole must allow xray:PutTraceSegments; nothing is granted here.
+                tracing=lambda_.Tracing.ACTIVE if tracing else lambda_.Tracing.DISABLED,
             )
 
-        api = function("Api", API_REPO, 2048, {   # loads the products + exposure tables in memory
+        # Our own log groups (1-week retention), so metric filters exist even before the first invocation.
+        def log_group(name: str) -> logs.LogGroup:
+            return logs.LogGroup(self, f"{name}Logs", log_group_name=f"/foodchain/{name.lower()}",
+                                 retention=logs.RetentionDays.ONE_WEEK, removal_policy=RemovalPolicy.DESTROY)
+
+        api_logs, web_logs = log_group("Api"), log_group("Web")
+
+        api = function("Api", API_REPO, 2048, log_group=api_logs, tracing=True, environment={  # tables in memory
             "DATA_DIR": f"s3://{bucket.bucket_name}",
             "MODELS_DIR": f"s3://{bucket.bucket_name}/models",
             "CORS_ORIGINS": "*",                    # the web app calls the API server-side; no browser calls
@@ -56,7 +67,7 @@ class AppStack(Stack):
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
-        web = function("Web", WEB_REPO, 1024, {"API_URL": api_url.url})
+        web = function("Web", WEB_REPO, 1024, {"API_URL": api_url.url}, log_group=web_logs)
         web_url = web.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # Monthly prices: Eurostat publishes the HICP mid-month, the World Bank Pink Sheet early in the month.
@@ -72,13 +83,74 @@ class AppStack(Stack):
                              threshold=1, evaluation_periods=1,
                              treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
                              alarm_description=f"FoodChain AI {name.lower()} Lambda returned errors")
+        # Logs → metrics (course session 14): the agent writes one JSON line per tool call / answer / LLM failure
+        # (api/agent/agent.py `log_event`); these filters turn them into metrics in the FoodChainAI namespace.
+        ns = "FoodChainAI"
+        api_logs.add_metric_filter("AgentToolCalls", metric_namespace=ns, metric_name="AgentToolCalls", metric_value="1",
+                                   filter_pattern=logs.FilterPattern.string_value("$.event", "=", "agent_tool"),
+                                   dimensions={"Tool": "$.tool"})
+        api_logs.add_metric_filter("AgentAnswers", metric_namespace=ns, metric_name="AgentAnswers", metric_value="1",
+                                   filter_pattern=logs.FilterPattern.string_value("$.event", "=", "agent_answer"))
+        api_logs.add_metric_filter("AgentAnswerTime", metric_namespace=ns, metric_name="AgentAnswerMs",
+                                   metric_value="$.ms", unit=cloudwatch.Unit.MILLISECONDS,
+                                   filter_pattern=logs.FilterPattern.string_value("$.event", "=", "agent_answer"))
+        llm_errors = api_logs.add_metric_filter(
+            "LlmErrors", metric_namespace=ns, metric_name="LlmErrors", metric_value="1",
+            filter_pattern=logs.FilterPattern.string_value("$.event", "=", "llm_error"))
+        cloudwatch.Alarm(self, "LlmUnavailable", metric=llm_errors.metric(period=five_min, statistic="Sum"),
+                         threshold=3, evaluation_periods=1, treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+                         alarm_description="FoodChain AI: the external LLM failed 3+ times in 5 minutes (agent answers 502)")
+
+        # Saved CloudWatch Logs Insights queries (Logs → Insights → Saved queries).
+        queries = {
+            "Slowest agent answers": "fields @timestamp, ms, steps, tools, stopped, model "
+                                     "| filter event = 'agent_answer' | sort ms desc | limit 20",
+            "Agent tool usage": "filter event = 'agent_tool' | stats count(*) as calls, sum(ok = 0) as failed by tool "
+                                "| sort calls desc",
+            "LLM errors": "fields @timestamp, error | filter event = 'llm_error' | sort @timestamp desc | limit 50",
+            "Slowest API invocations": "filter @type = 'REPORT' | fields @timestamp, @duration, @initDuration "
+                                       "| sort @duration desc | limit 20",
+        }
+        for i, (title, query) in enumerate(queries.items()):
+            logs.CfnQueryDefinition(self, f"Query{i}", name=f"FoodChainAI/{title}", query_string=query,
+                                    log_group_names=[api_logs.log_group_name])
+
+        # Dashboard: RED for each user-facing function (Rate, Errors, Duration p95), account concurrency against the
+        # Learner Lab limit (USE: saturation), and the agent's own signals.
         dashboard = cloudwatch.Dashboard(self, "Dashboard", dashboard_name="FoodChainAI")
         functions = (api, web, ingest)
+
+        def error_rate(fn: lambda_.IFunction, label: str) -> cloudwatch.MathExpression:
+            e, i = f"e{label.lower()}", f"i{label.lower()}"  # ids must be unique within one graph
+            return cloudwatch.MathExpression(
+                expression=f"IF({i} > 0, 100 * {e} / {i}, 0)", label=label, period=five_min,
+                using_metrics={e: fn.metric_errors(period=five_min, statistic="Sum"),
+                               i: fn.metric_invocations(period=five_min, statistic="Sum")})
+
+        concurrency = cloudwatch.Metric(namespace="AWS/Lambda", metric_name="ConcurrentExecutions",
+                                        statistic="Maximum", period=Duration.minutes(1), label="Account concurrency")
         dashboard.add_widgets(
-            cloudwatch.GraphWidget(title="Invocations", left=[f.metric_invocations(period=five_min) for f in functions]),
-            cloudwatch.GraphWidget(title="Errors", left=[f.metric_errors(period=five_min) for f in functions]),
-            cloudwatch.GraphWidget(title="Duration (p90, ms)",
-                                   left=[f.metric_duration(period=five_min, statistic="p90") for f in functions]),
+            cloudwatch.TextWidget(markdown="## FoodChain AI: RED (rate, errors, duration) per function, saturation, agent",
+                                  width=24, height=1),
+        )
+        dashboard.add_widgets(
+            cloudwatch.GraphWidget(title="Rate: requests per 5 min", width=8,
+                                   left=[f.metric_invocations(period=five_min) for f in functions]),
+            cloudwatch.GraphWidget(title="Errors: % of requests", width=8,
+                                   left=[error_rate(api, "API"), error_rate(web, "Web")]),
+            cloudwatch.GraphWidget(title="Duration: p95 (ms)", width=8,
+                                   left=[f.metric_duration(period=five_min, statistic="p95") for f in (api, web)]),
+        )
+        dashboard.add_widgets(
+            cloudwatch.GraphWidget(title="Saturation: concurrent executions (lab limit 10)", width=8, left=[concurrency],
+                                   left_annotations=[cloudwatch.HorizontalAnnotation(value=10, label="Learner Lab limit")]),
+            cloudwatch.GraphWidget(title="Throttles", width=8,
+                                   left=[f.metric_throttles(period=five_min) for f in (api, web)]),
+            cloudwatch.GraphWidget(title="Agent: answers, tool calls, LLM errors", width=8, left=[
+                cloudwatch.Metric(namespace=ns, metric_name="AgentAnswers", statistic="Sum", period=five_min),
+                cloudwatch.Metric(namespace=ns, metric_name="LlmErrors", statistic="Sum", period=five_min),
+            ], right=[cloudwatch.Metric(namespace=ns, metric_name="AgentAnswerMs", statistic="p95", period=five_min,
+                                        label="Agent answer p95 (ms)")]),
         )
 
         CfnOutput(self, "ApiUrl", value=api_url.url)

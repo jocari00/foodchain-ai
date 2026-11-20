@@ -32,11 +32,17 @@ def test_harvest_risk_other_commodities_and_missing_model(risk, monkeypatch):
     assert "not available" in tools.call("harvest_risk", {"commodity": "cocoa"})["error"]
 
 
-def test_ingredient_functions():
+def test_ingredient_functions(tmp_path, monkeypatch):
+    # The keyword rules only: an empty DATA_DIR, so a locally built features/ingredient_functions.parquet (C6) can't
+    # change the answer on a teammate's machine.
+    from api import config, functions
+    monkeypatch.setattr(config, "DATA_DIR", str(tmp_path))
+    functions.reset()
     out = tools.call("ingredient_functions", {"ingredients": ["lecitina de soja", "azúcar", " "]})
     assert [(r["text"], r["functions"]) for r in out["results"]] == [("lecitina de soja", ["emulsifier"]),
                                                                    ("azúcar", ["sweetener"])]
     assert "error" in tools.call("ingredient_functions", {"ingredients": []})
+    functions.reset()
 
 
 FAKE = {
