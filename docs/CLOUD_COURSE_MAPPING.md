@@ -16,7 +16,7 @@ closed before 24 Nov (issue on board #60).
 | 06 | Cloud services II: S3, databases, serverless, Step Functions, EventBridge, SQS, SNS, API Gateway | ✅ | Almost every service in the session |
 | 10–11 | Data processing: pipelines, data lake, governance zones, catalog, Parquet, batch vs streaming | ✅ | S3 data lake, Glue catalog, Athena, Parquet |
 | 12 | Data processing for ML: lifecycle, labelling, MLOps | ✅ | 10 models with baselines, LLM labelling, evaluation |
-| 14 | Observability: CloudWatch metrics, alarms, logs, CloudTrail, golden signals/RED, X-Ray | 🟡 → 🔨 | Alarms + dashboard; RED, metric filters, tracing being added |
+| 14 | Observability: CloudWatch metrics, alarms, logs, CloudTrail, golden signals/RED, X-Ray | ✅ | RED + saturation dashboard, log metric filters, Logs Insights queries (#94); X-Ray blocked by the lab |
 | 15 | Infrastructure as code: CloudFormation, Terraform | ✅ | AWS CDK (Python) → CloudFormation |
 | 16 | GitOps: CI/CD, GitHub Actions, SAST (Trivy) | ➖ → 🔨 | Not yet: GitHub Actions CI being added |
 | 17 | SageMaker: training, deployment, monitoring | 🟡 | Training jobs (C1, C7); no endpoints, on purpose |
@@ -80,9 +80,9 @@ closed before 24 Nov (issue on board #60).
 
 ### 14 Observability
 - **Now:** CloudWatch **logs** for every Lambda and the Fargate task (1-week retention); **alarms** on Lambda errors, failed refreshes and the DLQ, with SNS actions; dashboard **`FoodChainAI`** (invocations, errors, p90 duration); `infra/status.sh` (state, image, URL, latest errors).
-- **Golden signals / RED** (rate, errors, duration) and **USE:** 🔨 adding p95 duration, error rate and throttles to the dashboard.
-- **Logs → metrics:** 🔨 adding metric filters (agent tool calls, LLM errors) and saved **Logs Insights** queries.
-- **Tracing:** 🔨 **X-Ray** active tracing on the API Lambda, if LabRole allows it.
+- **Golden signals / RED** (rate, errors, duration) and **USE (saturation):** the `FoodChainAI` dashboard shows request rate, error %, **p95** duration, throttles, and **account concurrency against the Learner Lab limit of 10** (#94).
+- **Logs → metrics:** the agent writes one JSON line per tool call, answer and LLM failure (no user text). **Metric filters** turn them into `AgentToolCalls` (per tool), `AgentAnswers`, `AgentAnswerMs` and `LlmErrors`, with an alarm. There are **4 saved Logs Insights queries**. Verified in the lab on 20 Nov: the metrics appear after one agent question, and the "Agent tool usage" query returns rows.
+- **Tracing:** **X-Ray** active tracing is enabled on the API Lambda in code, but **Learner Lab blocks X-Ray**: even the console role gets `AccessDenied` on `xray:GetTraceSummaries`, so no traces can be recorded or read. This is documented as a lab limitation (like Bedrock and Cognito). Logs Insights over `@duration` / `@initDuration` covers request timing and cold starts instead.
 - **CloudTrail:** the lab account's trail records management events. We query our own data with **Athena**, the same pattern as the session's CloudTrail + Athena example.
 
 ### 15 Infrastructure as code
@@ -116,6 +116,6 @@ The whole system runs in AWS Academy Learner Lab (`us-east-1`, LabRole, budget p
 | Gap | Session | Owner | Issue |
 |---|---|---|---|
 | GitHub Actions CI + Trivy SAST | 16 | Pol | #90 |
-| RED dashboard, metric filters, Logs Insights queries, X-Ray | 14 | Jordi | #91 |
+| ~~RED dashboard, metric filters, Logs Insights queries~~ ✅ done (#94); X-Ray blocked by the lab | 14 | Jordi | #91 |
 | Fargate refresh retries + Hugging Face token | 06, 11 | Martí | #88 |
 | SageMaker C7 run evidence | 17 | Bosco | #87 |
