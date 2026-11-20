@@ -4,7 +4,9 @@ Each tool returns a small JSON-able dict (the LLM pays for every token it reads)
 {"error": "..."} instead of raised, so the agent can read them and tell the user, instead of crashing.
 """
 
-from api import flavor, products, scenario
+from fastapi import HTTPException
+
+from api import copilot, flavor, functions, products, radar, scenario
 from models.substitutes import finder
 
 MAX_PRODUCTS = 10  # rows any tool returns to the LLM
@@ -109,6 +111,58 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "harvest_risk",
+            "description": "Supply-shock early warning (C4): the estimated probability that the next harvest is bad "
+                           "(production clearly below trend) in each main producing country, from climate and El Niño "
+                           "signals. Only cocoa (Côte d'Ivoire, Ghana) is covered. The model is indicative: it does not "
+                           "beat 'last year was bad' (see model.auc vs baselines_auc).",
+            "parameters": {
+                "type": "object",
+                "properties": {"commodity": {"type": "string", "enum": ["cocoa", "coffee", "sugar", "wheat",
+                                                                      "sunflower_oil"]}},
+                "required": ["commodity"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ingredient_functions",
+            "description": "What ingredients DO in a recipe (C6): sweetener, fat, structure, protein, emulsifier, "
+                           "thickener/gelling, leavening, flavouring, colour, preservative, antioxidant, acidity "
+                           "regulator. Pass the ingredient texts as written on Spanish labels when you can (e.g. "
+                           "'lecitina de soja', 'azúcar'): the classifier knows Spanish label text best.",
+            "parameters": {
+                "type": "object",
+                "properties": {"ingredients": {"type": "array", "items": {"type": "string"},
+                                               "description": "1-20 ingredient texts"}},
+                "required": ["ingredients"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "reformulate",
+            "description": "Reformulation Copilot (C9): proposes changes to a product's recipe (ingredient shares) "
+                           "that improve its Nutri-Score and/or cut a commodity, keeping every ingredient function. "
+                           "Nutrition is ESTIMATED, so the new grade is indicative: always tell the user the caveats.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "Barcode from search_products"},
+                    "goal": {"type": "string", "enum": ["nutriscore", "exposure", "both"],
+                             "description": "nutriscore = healthier, exposure = less of a commodity, both (default)"},
+                    "commodity": {"type": "string", "enum": ["cocoa", "coffee", "sugar", "wheat", "sunflower_oil"],
+                                  "description": "Commodity to cut; default: the product's most exposed one"},
+                },
+                "required": ["code"],
+            },
+        },
+    },
 ]
 
 
@@ -191,6 +245,56 @@ def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
     }
 
 
+def harvest_risk(commodity: str) -> dict:
+    if commodity not in scenario.taxonomy():
+        raise scenario.UnknownCommodity(commodity)
+    data = radar.risk()
+    if data.get("model") is None:
+        return {"error": "The harvest-risk model (C4) is not available on the server right now."}
+    countries = [
+        {"id": c["iso3"], "country": c["name"], "harvest_year": c["year"],
+         "bad_harvest_probability_pct": round(100 * c["bad_harvest_probability"], 1),
+         "world_share_pct": c.get("world_share_pct")}
+        for c in data["countries"] if c["commodity"] == commodity
+    ]
+    if not countries:
+        return {"commodity": commodity, "countries": [],
+                "note": f"No harvest-risk model for {commodity} yet: only cocoa (Côte d'Ivoire, Ghana) is covered."}
+    return {"commodity": commodity, "countries": countries, "model": data.get("model"),
+            "note": "Indicative only: the model (AUC above) does not beat simply assuming last year's harvest repeats "
+                    "(persistence baseline), and there are few bad years to learn from."}
+
+
+def ingredient_functions(ingredients: list[str]) -> dict:
+    texts = [str(t) for t in ingredients if str(t).strip()][:20]
+    if not texts:
+        return {"error": "give at least one ingredient text"}
+    return {"results": [functions.classify(t) for t in texts],
+            "note": "C6 v0 (modest accuracy): 'rules' answers come from keywords, 'table' from the trained classifier."}
+
+
+def reformulate(code: str, goal: str = "both", commodity: str | None = None) -> dict:
+    try:
+        result = copilot._reformulate(copilot.ReformulateRequest(code=str(code), goal=goal, commodity=commodity,
+                                                                 max_results=2))
+    except HTTPException as e:
+        return {"error": str(e.detail)}
+    original = result["original"]
+    return {
+        "product": result["product"]["name"], "goal": result["goal"], "commodity": result["commodity"],
+        "original": {"nutri_grade": original["nutri_grade"], "nutri_points": original["nutri_points"],
+                     "exposure_pct": original["exposure_pct"]},
+        "reformulations": [
+            {"changes": [{k: c[k] for k in ("name", "from_pct", "to_pct")} for c in r["changes"]],
+             "nutri_grade": r["nutri_grade"], "points_gained": r["points_gained"],
+             "exposure_cut_pp": r["exposure_cut_pp"], "why": r["why"]}
+            for r in result["reformulations"]
+        ],
+        "caveats": result["caveats"],
+        "note": result["note"],
+    }
+
+
 def similar_flavor(ingredient: str, limit: int = 5) -> dict:
     try:
         result = flavor.space().similar(str(ingredient), _clamp(limit, 1, MAX_PRODUCTS))
@@ -206,6 +310,9 @@ FUNCTIONS = {
     "run_scenario": run_scenario,
     "find_substitutes": find_substitutes,
     "similar_flavor": similar_flavor,
+    "harvest_risk": harvest_risk,
+    "ingredient_functions": ingredient_functions,
+    "reformulate": reformulate,
 }
 
 

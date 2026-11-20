@@ -107,6 +107,12 @@ or found, what you decided, why. Evidence lives in `docs/DATA_REPORT.md`, `docs/
 - **Result:** on 32 known substitutes, hit@5 22% vs 16% for similar names and 11% for same category: better than
   every baseline but weak. Good on herbs, spices, citrus and pulses; poor on meat, fish and sweeteners.
 
+### 20 Nov — Every model reachable through the agent
+- **Decision:** the agent gets three more tools: harvest_risk (C4), ingredient_functions (C6) and reformulate (C9,
+  the Copilot), with two prompt rules (say the Copilot's nutrition is estimated; say harvest risk is indicative).
+- **Result:** 97% task success on 30 scripted questions (88% on the earlier 24). All 6 new questions pass. Honest
+  caveat: q01–q24 were seen while building the agent, so only q25–q30 are fresh; none of it is a held-out test.
+
 ---
 
 ## Beliefs we still have to test
