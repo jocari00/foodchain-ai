@@ -38,7 +38,11 @@ def get() -> dict | None:
     with _lock:
         if not _loaded:
             name = os.getenv("AUTH_CONFIG_SECRET")
-            config = _from_env() or (_from_secret(name) if name else None)
+            try:
+                config = _from_env() or (_from_secret(name) if name else None)
+            except Exception as e:  # noqa: BLE001 (missing/denied secret: hide the login instead of failing pages)
+                print(f"auth config unavailable, login disabled: {e}", flush=True)
+                config = None
             if config:
                 config["issuer"] = f"https://cognito-idp.{config['region']}.amazonaws.com/{config['userPoolId']}"
             _cache, _loaded = config, True

@@ -52,3 +52,14 @@ def test_secret_on_aws_is_read_once(monkeypatch):
     assert auth_config.get()["userPoolId"] == "us-east-1_xyz"
     assert calls == ["foodchain/auth-config"]  # cached after the first read
     assert "secret" not in json.dumps(auth_config.public()).lower()
+
+
+def test_unreadable_secret_disables_login_instead_of_failing(monkeypatch):
+    class Denied:
+        def get_secret_value(self, SecretId):
+            raise RuntimeError("AccessDeniedException")
+
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda service: Denied()))
+    monkeypatch.setenv("AUTH_CONFIG_SECRET", "foodchain/auth-config")
+    assert auth_config.get() is None
+    assert TestClient(app).get("/auth/config").json() == {"enabled": False}
