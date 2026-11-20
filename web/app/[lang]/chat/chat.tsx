@@ -5,14 +5,16 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AgentReply, AgentToolCall, ChatTurn } from "@/lib/api";
-import { path, type Dictionary, type Locale } from "@/lib/i18n";
+import { dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
 type T = Dictionary["chat"];
 
 
 type Message = ChatTurn & { reply?: AgentReply; error?: boolean };
 
-export default function Chat({ lang, t }: { lang: Locale; t: T }) {
+export default function Chat({ lang }: { lang: Locale }) {
+  // Read the dictionary here: its message functions can't be passed from a Server Component as props.
+  const t = dictionary(lang).chat;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);

@@ -12,7 +12,7 @@ export default async function ChatPage(props: PageProps<"/[lang]/chat">) {
         <h1>{t.title}</h1>
         <p className="lead">{t.lead}</p>
       </section>
-      <Chat lang={lang} t={t} />
+      <Chat lang={lang} />
     </main>
   );
 }

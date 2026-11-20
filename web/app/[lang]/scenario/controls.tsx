@@ -2,20 +2,21 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { path, type Dictionary, type Locale } from "@/lib/i18n";
+import { dictionary, path, type Locale } from "@/lib/i18n";
 
 // The scenario headline is the control: "What if [cocoa] rises [40]%?". Changing either updates the URL
 // (/scenario?commodity=cocoa&shock=40) and the server re-renders the results below. The page passes a `key` built
 // from both values, so the slider resets to the URL's value after every navigation.
 export default function ScenarioControls({
-  commodities, commodity, shock, lang, t,
+  commodities, commodity, shock, lang,
 }: {
   commodities: { id: string; name: string }[];
   commodity: string;
   shock: number;
   lang: Locale;
-  t: Dictionary["scenario"];
 }) {
+  // Read the dictionary here: its message functions can't be passed from a Server Component as props.
+  const t = dictionary(lang).scenario;
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [value, setValue] = useState(shock);

@@ -25,7 +25,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
   return (
     <main className="page">
       <ScenarioControls key={`${commodity}-${shock}`} commodities={commodities.map((c) => ({ id: c.id, name: commodityName(lang, c.id, c.name) }))}
-        commodity={commodity} shock={shock} lang={lang} t={t} />
+        commodity={commodity} shock={shock} lang={lang} />
 
       {!result ? (
         <p className="empty">{t.unknown(commodity)}</p>
