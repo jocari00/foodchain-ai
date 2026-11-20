@@ -21,7 +21,7 @@ Drawn from main at `1dd81a8` (20 Nov 2026). Costs and evidence: [CLOUD_REPORT.md
    puts one message per alert on an SQS queue. Another Lambda sends them through SNS; a message that fails 3 times
    goes to a dead-letter queue, which raises an alarm.
 5. **Operations.** CloudWatch keeps the logs, an error alarm per function and a dashboard. Glue and Athena give SQL
-   over the data lake. Models are trained as SageMaker training jobs (CPU), launched from a laptop, writing to S3.
+   over the data lake. SageMaker training jobs (CPU) can be launched from a laptop and write the model to S3 (launchers exist for C1 and C7); the final models were trained locally on CPU.
 6. **Deploy.** From a laptop with fresh lab credentials: CDK writes the CloudFormation templates, the images are
    pushed to ECR, the data is uploaded to S3, and CloudFormation deploys the five stacks in order.
 
