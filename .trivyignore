@@ -1,0 +1,3 @@
+﻿# Trivy findings we accept, one id per line with the reason above it. Everything else HIGH/CRITICAL fails CI.
+# Format: a vulnerability id (CVE-...), a misconfiguration id (AWS-... / AVD-AWS-...) or a secret rule id.
+# Keep this list short and honest: an entry is a decision, not a way to make the build green.
