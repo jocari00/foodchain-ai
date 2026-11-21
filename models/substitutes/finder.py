@@ -30,6 +30,7 @@ MIN_KNOWN, KNOWN_SHARE = 3, 0.6  # to claim 0% of a commodity the category norma
 TYPICAL_PCT = 20.0  # the commodity is "normal" in a category when the median product has at least this much of it
 SUGAR_CLAIMED_G = 10.0  # a candidate with this many g of sugars per 100 g but no sugar ingredient has a broken list (QA-4)
 MIN_POOL = 10  # products a category needs to be used
+SAME_TYPE_TAGS = 3  # category tags shared with the target that make a candidate the same type without the ingredient test
 MIN_DROP_PP, MIN_DROP_REL = 5.0, 0.2  # "clearly less exposed": ≥5 points AND ≥20% lower
 METHODS = ("ours", "closest_nutrition", "random")
 
@@ -67,6 +68,32 @@ def trusted_zero(ingredients: str | None) -> bool:
     known = sum(1 for i in entries if i.get("is_in_taxonomy") == 1)
     share = known / len(entries) if entries else 0.0
     return (known >= MIN_KNOWN and share >= KNOWN_SHARE) or (0 < len(entries) <= 2 and known == len(entries))
+
+def main_ingredient(ingredients: str | None) -> str | None:
+    """The id of the first ingredient that is not water ("en:flour"), or None when the list can't be read."""
+    try:
+        entries = json.loads(ingredients or "[]")
+    except (TypeError, ValueError):
+        return None
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("id") and entry["id"] != "en:water":
+            return entry["id"]
+    return None
+
+
+def same_type(target_ingredient: str | None, target_tags: list, row) -> bool:
+    """A candidate is "the same kind of product" when it shares SAME_TYPE_TAGS category tags with the target (all of them, if
+    the target has fewer), or
+    contains the target's main ingredient. A bread filed under "sweet snacks" must not be offered chocolate or popcorn,
+    and a cola must not be offered oat drinks (QA2-21)."""
+    tags = list(row.categories_tags) if isinstance(row.categories_tags, (list, tuple)) or hasattr(row.categories_tags, "tolist") else []
+    if len(set(tags) & set(target_tags)) >= min(SAME_TYPE_TAGS, len(target_tags)) or target_ingredient is None:
+        return True
+    try:
+        ids = {i.get("id") for i in json.loads(row.ingredients or "[]") if isinstance(i, dict)}
+    except (TypeError, ValueError):
+        return False
+    return target_ingredient in ids
 
 def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
     return con.execute(
@@ -123,6 +150,12 @@ def find(con, code: str, commodity: str, k: int = 5, method: str = "ours", seed:
             result["category"] = tag
             break
     if result["category"] is None:
+        result["note"] = "Not enough similar products in its categories to suggest alternatives."
+        return result
+
+    ingredient = main_ingredient(t.ingredients)
+    pool = pool[[same_type(ingredient, tags, row) for row in pool.itertuples()]].reset_index(drop=True)  # QA2-21
+    if pool.empty:
         result["note"] = "Not enough similar products in its categories to suggest alternatives."
         return result
 

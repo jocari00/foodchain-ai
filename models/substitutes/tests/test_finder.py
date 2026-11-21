@@ -40,8 +40,8 @@ def con():
     return c
 
 
-def add(c, code, name, ingredients, nut, cocoa=None, sugar=None):
-    c.execute("INSERT INTO products VALUES (?, ?, 'B', ['en:snacks', 'en:chocolates'], ?, ?)", [code, name, ingredients, nut])
+def add(c, code, name, ingredients, nut, cocoa=None, sugar=None, tags=("en:snacks", "en:chocolates")):
+    c.execute("INSERT INTO products VALUES (?, ?, 'B', ?, ?, ?)", [code, name, list(tags), ingredients, nut])
     for commodity, value in (("cocoa", cocoa), ("sugar", sugar)):
         if value is not None:
             c.execute("INSERT INTO exposure VALUES (?, ?, ?)", [code, commodity, value])
@@ -138,3 +138,13 @@ def test_distance_is_zero_when_no_nutrient_varies():
 def test_products_with_unknown_exposure_are_never_candidates(con, method):
     result = finder.find(con, "c0", "cocoa", k=20, method=method)
     assert "unread" not in [s["code"] for s in result["substitutes"]]
+
+def test_alternatives_are_the_same_kind_of_product(con):  # QA2-21 (a bread filed under sweet snacks must not get chocolate)
+    hazel = '[{"id": "en:hazelnut", "text": "hazelnut"}, {"id": "en:sugar", "text": "sugar"}, {"id": "en:milk", "text": "milk"}]'
+    add(con, "spread", "Hazelnut spread", hazel, nutriments(550, 35, 40), cocoa=50.0, tags=("en:a", "en:snacks", "en:chocolates"))
+    # the 12 chocolates share 2 of the target's 3 tags and have no hazelnut: not the same kind of product
+    assert finder.find(con, "spread", "cocoa", k=20)["substitutes"] == []
+    add(con, "twin", "Another spread", GOOD, nutriments(551, 35, 38), cocoa=5.0, tags=("en:a", "en:snacks", "en:chocolates"))
+    add(con, "has-it", "Hazelnut bar", hazel, nutriments(552, 35, 37), cocoa=6.0)
+    codes = [s["code"] for s in finder.find(con, "spread", "cocoa", k=20)["substitutes"]]
+    assert set(codes) == {"twin", "has-it"}  # 3 shared tags, or the main ingredient
