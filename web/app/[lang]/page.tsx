@@ -199,7 +199,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
             <span className="fine">{t.radar.last12}</span>
           </div>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table followed">
               <thead>
                 <tr><th>{t.radar.commodity}</th><th className="r">{t.radar.world}</th><th className="r">{t.radar.shelf}</th><th>{t.radar.model}</th></tr>
               </thead>
