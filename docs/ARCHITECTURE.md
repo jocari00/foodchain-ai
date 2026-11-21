@@ -233,15 +233,18 @@ flowchart LR
 | **AWS X-Ray** | Traces a request across services | Tracing is on for the API Lambda (#94), but Learner Lab denies reading traces: documented as a lab limitation |
 | **AWS Glue Data Catalog** | Catalog of tables over files in S3 | A crawler registers the data-lake tables so they can be queried with SQL |
 | **Amazon Athena** | SQL directly on files in S3, paid per data scanned | Ad-hoc analysis of the data lake, capped at 1 GB scanned per query |
-| **AWS Secrets Manager** | Secure storage for passwords and API keys | The **LLM API keys** (Groq, Gemini), read by the API at run time, never in code |
+| **AWS Secrets Manager** | Secure storage for passwords and API keys | The **LLM API keys** (Groq, Gemini) and the Hugging Face token, plus the Cognito login settings, read at run time, never in code |
+| **Amazon Cognito** | User sign-up and login (OAuth2 / OpenID Connect) | The **watchlist login** (#100–#106): a user pool with e-mail sign-up, the hosted login page, and a PKCE app client; the API checks each user's ID token (JWT) and only shows their own alerts |
 | **Amazon SageMaker** | Managed machine-learning training and hosting | **Training jobs** on CPU: C7 Ingredient BERT trained in 34 min for ~$0.12 (20 Nov). No always-on endpoints, on purpose |
 | **AWS CloudFormation** | Creates and updates resources from a template | Deploys the **5 stacks** (Data, App, Pipeline, Alerts, Refresh) in order; one script tears them down |
 | **AWS CDK** | Writes CloudFormation templates in Python | The whole infrastructure as Python code in `infra/stacks/`, **without bootstrap** (the lab blocks the roles bootstrap creates) |
 | **AWS IAM (LabRole)** | Permissions: who may do what | Every resource uses the lab's single pre-made role, **LabRole**; Learner Lab forbids creating roles |
 
-**Not used, and why:** Bedrock, Amplify, CloudFront and Cognito are not available in Learner Lab (so: an external
-LLM, a website on Lambda, function URLs, and no login on the API, a known limitation). EC2, RDS, NAT gateways and
-SageMaker endpoints are always on, which breaks the pay-per-use rule.
+**Not used, and why:** Bedrock, Amplify and CloudFront are not available in Learner Lab (so: an external LLM, a
+website on Lambda, function URLs). **Cognito is available and used** for the watchlist login (#100–#106), so
+the earlier "no login on the API" limitation is gone. API Gateway isn't needed: function URLs give HTTPS, and the
+API validates the JWT itself. EC2, RDS, NAT gateways and SageMaker endpoints are always on, which breaks the
+pay-per-use rule.
 
 ## Evidence: the second lab on 20 Nov
 
@@ -282,7 +285,7 @@ and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% a
 | Rule | Design choice |
 |---|---|
 | No IAM roles or policies can be created | Every resource uses `LabRole`; EventBridge invokes Lambda through resource policies; bootstrap-free CDK |
-| No Bedrock, Amplify, CloudFront or Cognito | External LLM with keys in Secrets Manager; website on Lambda with a function URL; no login on the API (a known limitation) |
+| No Bedrock, Amplify or CloudFront | External LLM with keys in Secrets Manager; website on Lambda with a function URL. Cognito *is* available: used for the watchlist login |
 | At most 10 concurrent Lambda executions | Pipeline steps run one at a time; the SQS consumer runs at most 2 at a time; the load test uses at most 4 parallel requests |
 | SageMaker: CPU instances only | Small models; training jobs on ml.m5 / ml.c5 with a 1-hour cap |
 | Hard credit cap; exceeding a limit can delete the account | Pay-per-use only: no EC2, RDS or NAT gateways; schedules created disabled until tested; one-command teardown |
