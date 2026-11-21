@@ -146,7 +146,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
               <div className="bars">
                 {cocoa.supply_risk.map((r) => (
                   <div className="bar-row" key={r.iso3}>
-                    <span className="bar-label">{r.name}</span>
+                    <span className="bar-label">{r.name.replaceAll("'", "’")}</span>
                     <span className="bar-track">
                       <span className="bar-fill" style={{
                         width: `${r.bad_harvest_probability * 100}%`,

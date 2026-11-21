@@ -37,7 +37,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
         {countries.map((c) => (
           <div className="panel" key={c.iso3}>
             <div className="panel-head">
-              <h3>{c.name}</h3>
+              <h3>{c.name.replaceAll("'", "’")}</h3>
               {c.world_share_pct && <span className="fine">{t.share(c.world_share_pct)}</span>}
             </div>
             <Gauge value={c.bad_harvest_probability} label={t.gauge(c.year)} />

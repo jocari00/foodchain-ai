@@ -464,3 +464,12 @@ html .market .spark-cell { width: auto; }
   html .auth-link a, html a.auth-link { padding: 4px 8px; font-size: 0.78rem; }
   html .lang-switch a { padding: 3px 6px; }
 }
+/* QA2-27, phones: tables keep a readable first column and scroll sideways (a fade on the right shows there's more);
+   Copilot's colour swatch stays on the ingredient's line */
+@media (max-width: 720px) {
+  .table td:first-child, .market td:first-child { min-width: 150px; }
+  .table-wrap { background: linear-gradient(to left, var(--bg), transparent 24px) right / 24px 100% no-repeat local,
+    linear-gradient(to left, rgb(0 0 0 / 0.35), transparent 24px) right / 24px 100% no-repeat scroll; }
+}
+.table td .swatch { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.table td:has(> .swatch) { white-space: nowrap; }
