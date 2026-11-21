@@ -66,7 +66,10 @@ export function LineChart({
         </g>
       ))}
       {baseline !== undefined && (
-        <line x1={left} x2={W - right} y1={y(baseline)} y2={y(baseline)} stroke="var(--ink-3)" strokeDasharray="3 4" />
+        <g>
+          <line x1={left} x2={W - right} y1={y(baseline)} y2={y(baseline)} stroke="var(--ink-3)" strokeDasharray="3 4" />
+          {!ticks(lo, hi).includes(baseline) && <text x={left - 8} y={y(baseline) + 4} textAnchor="end">{format(baseline)}</text>}
+        </g>
       )}
       {xs.map((label, i) => (i % every === 0 || i === xs.length - 1) && (
         <text key={label + i} x={x(i)} y={height - 6} textAnchor="middle">{label}</text>

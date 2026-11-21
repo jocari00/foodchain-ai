@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { dictionary, isLocale, LOCALES, path } from "@/lib/i18n";
 import AuthLink from "./ui/auth-link";
 import LangSwitch from "./ui/lang-switch";
+import HeaderSearch from "./ui/header-search";
 import NavLinks from "./ui/nav-links";
 import Ticker from "./ui/ticker";
 import "../globals.css";
@@ -62,10 +63,9 @@ export default async function RootLayout(props: LayoutProps<"/[lang]">) {
           </aside>
           <div className="main">
             <header className="appbar">
-              <form action={path(lang, "/search")} className="appbar-search" role="search">
-                <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
-                <input name="q" placeholder={t.search.placeholder} minLength={2} required aria-label={t.search.label} />
-              </form>
+              <Suspense>
+                <HeaderSearch action={path(lang, "/search")} placeholder={t.search.placeholder} label={t.search.label} />
+              </Suspense>
               <Suspense fallback={<div className="ticker-inner"><span className="tick">{t.ticker.loading}</span></div>}>
                 <Ticker lang={lang} />
               </Suspense>

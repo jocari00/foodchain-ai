@@ -124,6 +124,9 @@ Cold starts take 10–17 s per page (the API loads its tables into memory). Befo
 keep-warm pings (an EventBridge rule every 5 min calling the web `/en` and the API `/health` through API
 destinations; no extra Lambda, LabRole, about a cent a day), and **turn them off afterwards**:
 
+With the deploy script: `KEEP_WARM=on bash infra/deploy.sh` (every deploy until the presentation needs it, or the
+rule goes back to disabled; QA-52). By hand:
+
 ```bash
 cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> -c keep_warm=on >/dev/null
 aws cloudformation deploy --stack-name FoodChainApp --template-file cdk.out/FoodChainApp.template.json

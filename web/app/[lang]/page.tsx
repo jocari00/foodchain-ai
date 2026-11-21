@@ -87,11 +87,11 @@ export default async function Radar(props: PageProps<"/[lang]">) {
           </Link>
         )}
         {cocoa && (
-          <div className="kpi">
+          <Link prefetch={false} className="kpi" href={path(lang, "/scenario?commodity=cocoa")}>
             <span className="kpi-label">{t.radar.kpiShelf}</span>
             <span className="kpi-value">{pct(cocoa.retail.change_12m_pct, lang)}</span>
             <span className="kpi-foot">{t.radar.months12}, Eurostat</span>
-          </div>
+          </Link>
         )}
         <Link prefetch={false} className="kpi" href={path(lang, "/search")}>
           <span className="kpi-label">{t.radar.kpiLinks}</span>
@@ -160,7 +160,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
               <p className="small muted">{t.radar.harvestNote(cocoa.supply_risk[0].year)}</p>
             </Link>
           )}
-          <Link prefetch={false} className="panel" href={path(lang, "/chat")}>
+          <Link prefetch={false} className="panel" href={path(lang, `/chat?q=${encodeURIComponent(t.radar.askQuestion)}`)}>
             <div className="panel-head">
               <h3>{t.radar.askTitle}</h3>
             </div>
@@ -188,6 +188,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
               </tbody>
             </table>
           </div>
+          <p className="fine">{t.radar.unitsNote}</p>
         </div>
       </section>
 

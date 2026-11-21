@@ -17,6 +17,13 @@ import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale
 
 const SHOCK = 40;
 
+// Nutrients in the order of a nutrition label; anything else after them (QA-43).
+const NUTRIENT_ORDER = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"];
+function nutrientsInOrder(values: Record<string, number>): [string, number][] {
+  const rank = (k: string) => (NUTRIENT_ORDER.includes(k) ? NUTRIENT_ORDER.indexOf(k) : NUTRIENT_ORDER.length);
+  return Object.entries(values).map(([k, v]) => [k, Number(v)] as [string, number]).sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
 function IngredientList({ items, label, lang, depth = 0 }: { items: Ingredient[]; label: string; lang: Locale; depth?: number }) {
   return (
     <ul className={depth ? "ingredients ingredients-nested" : "ingredients"}>
@@ -26,7 +33,7 @@ function IngredientList({ items, label, lang, depth = 0 }: { items: Ingredient[]
             <span>{i.text?.replaceAll("_", "")}</span>
             {i.percent_estimate != null && (
               <span className="ingredient-pct num">
-                {i.percent_estimate.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
+                {i.percent_estimate < 0.05 ? `<${(0.1).toLocaleString(lang)}` : i.percent_estimate.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                 {i.percent_declared != null && <span className="fine"> {label} {i.percent_declared.toLocaleString(lang)}%</span>}
               </span>
             )}
@@ -219,9 +226,9 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
             <h3>{t.nutrition}</h3>
           </div>
           <div className="nutrition">
-            {Object.entries(product.nutrition_100g).map(([name, value]) => (
+            {nutrientsInOrder(product.nutrition_100g).map(([name, value]) => (
               <div key={name} className="stack" style={{ gap: 0 }}>
-                <span className="display num" style={{ fontSize: "1.6rem" }}>{Number(value).toLocaleString(lang, { maximumFractionDigits: 2 })}</span>
+                <span className="display num" style={{ fontSize: "1.6rem" }}>{value.toLocaleString(lang, { maximumFractionDigits: name === "salt" ? 2 : name === "energy-kcal" ? 0 : 1 })}</span>
                 <span className="fine">{t.nutrients[name] ?? `${name.replaceAll("-", " ")}${name === "energy-kcal" ? "" : " (g)"}`}</span>
               </div>
             ))}
