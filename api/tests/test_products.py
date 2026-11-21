@@ -75,3 +75,21 @@ def test_missing_data_is_503(tmp_path, monkeypatch):
     products.reset()
     assert response.status_code == 503
     assert "off_spain.py" in response.json()["detail"]
+
+
+def test_junk_ingredients_are_hidden_and_shares_rescaled():
+    """QA-33: headings and nutrition-table OCR never show as ingredients; the rest is rescaled to 100."""
+    items = [
+        {"id": "es:valor", "text": "VALOR ENERGÉTICO GRASAS", "percent_estimate": 50.0, "ingredients": None},
+        {"id": "es:head", "text": "CREMA AL CACAO Ingredientes", "percent_estimate": 30.0,
+         "ingredients": [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 30.0, "ingredients": None}]},
+        {"id": "en:wheat-flour", "text": "harina de trigo", "percent_estimate": 20.0, "ingredients": None},
+    ]
+    cleaned = products.clean_ingredients(items)
+    assert [i["text"] for i in cleaned] == ["azúcar", "harina de trigo"]          # heading's child moved up
+    assert [round(i["percent_estimate"], 1) for i in cleaned] == [60.0, 40.0]     # 30 + 20 rescaled to 100
+
+
+def test_clean_lists_are_untouched():
+    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 51.2, "ingredients": None}]
+    assert products.clean_ingredients(items) is items

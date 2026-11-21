@@ -27,6 +27,7 @@ COPY models/functions/__init__.py models/functions/rules.py models/functions/
 COPY data/taxonomy/functions.yaml data/taxonomy/functions.yaml
 COPY models/optimizer/__init__.py models/optimizer/nutriscore.py models/optimizer/recipe.py models/optimizer/ga.py models/optimizer/context.py models/optimizer/substitutions.yaml models/optimizer/
 COPY data/commodity_rules.py data/commodity_rules.py
+COPY data/ingredient_quality.py data/ingredient_quality.py
 
 ENV PORT=8080 AWS_LWA_READINESS_CHECK_PATH=/health
 EXPOSE 8080
