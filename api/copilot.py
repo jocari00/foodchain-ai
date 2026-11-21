@@ -127,8 +127,8 @@ def keep_floors(defining: set[str], original: dict[str, float], commodity: str |
     return {t: 0.001 if commodity and ctx.commodity.get(t) == commodity else KEEP_DEFINING * original[t] for t in defining}
 
 def why(changed: list[dict], gained: int, cut: float, commodity: str | None) -> str:
-    down = [c for c in changed if c["to_pct"] < c["from_pct"]]
-    up = [c for c in changed if c["to_pct"] > c["from_pct"]]
+    down = sorted((c for c in changed if c["to_pct"] < c["from_pct"]), key=lambda c: c["to_pct"] - c["from_pct"])  # biggest drop first
+    up = sorted((c for c in changed if c["to_pct"] > c["from_pct"]), key=lambda c: c["from_pct"] - c["to_pct"])  # biggest rise first (QA3: the sentence named the smallest)
     parts = []
     if down and up:
         parts.append(f"Moves {down[0]['from_pct'] - down[0]['to_pct']:.0f} points from {down[0]['name']} to {up[0]['name']}")
