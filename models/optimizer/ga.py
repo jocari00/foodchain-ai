@@ -68,6 +68,9 @@ def shift_move(recipe: dict[str, float], p: Problem, rng: random.Random) -> dict
     if len(tokens) < 2:
         return dict(recipe)
     src, dst = rng.sample(tokens, 2)
+    commodity = p.ctx.commodity.get(src)
+    if commodity and commodity == p.ctx.commodity.get(dst):
+        return dict(recipe)  # two forms of one commodity (sunflower oil and high-oleic sunflower oil): not a change (QA2-18)
     amount = min(recipe[src], rng.uniform(0.01, p.max_shift))
     out = dict(recipe)
     out[src] -= amount
