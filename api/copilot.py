@@ -29,6 +29,7 @@ router = APIRouter(tags=["copilot"])
 BUDGET = 1500  # evaluations per request: well under a second
 MIN_EXPOSURE_PCT = 5.0
 MAX_UNKNOWN_SHARE = 0.5  # above this the nutrition is mostly a guess (typically one garbled OCR ingredient): refuse
+NEAR_TWIN_PP = 1.0  # two proposals closer than this on every ingredient count as one
 FAR_GRADE_LETTERS = 2  # warn when the estimated starting grade is this many letters or more from the printed one
 
 _ctx: R.Context | None = None
@@ -150,12 +151,12 @@ def _reformulate(req: ReformulateRequest):
     if unknown > MAX_UNKNOWN_SHARE:
         raise HTTPException(status_code=422, detail=f"{100 * unknown:.0f}% of this recipe has no nutrient profile (its "
                             "ingredient list is probably garbled), so its nutrition cannot be estimated.")
-    # ask for extra candidates: two can look identical once shares are rounded to 0.1 pp, and the user sees the rounded ones
-    found, seen = [], set()
+    # ask for extra candidates and keep only those that differ visibly: no ingredient moves by NEAR_TWIN_PP or more
+    # against a proposal already kept (a 0.1 pp difference is the same suggestion to a person)
+    found = []
     for candidate in ga.optimize(problem, budget=BUDGET, top_k=3 * req.max_results):
-        shown = tuple(sorted((i["id"], i["share_pct"]) for i in describe(candidate, ctx, texts)))
-        if shown not in seen:
-            seen.add(shown)
+        if all(max(abs(candidate.get(t, 0.0) - other.get(t, 0.0)) for t in set(candidate) | set(other)) * 100 >= NEAR_TWIN_PP
+               for other in found):
             found.append(candidate)
     found = found[: req.max_results]
     results = []

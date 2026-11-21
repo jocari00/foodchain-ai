@@ -99,8 +99,10 @@ def test_the_official_grade_comes_with_the_estimated_one_and_a_far_estimate_is_f
 
 def test_proposals_that_look_identical_are_not_repeated(client):
     body = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "both", "max_results": 5}).json()
-    shown = [tuple(sorted((i["id"], i["share_pct"]) for i in r["recipe"])) for r in body["reformulations"]]
-    assert len(shown) == len(set(shown))
+    recipes = [{i["id"]: i["share_pct"] for i in r["recipe"]} for r in body["reformulations"]]
+    for n, a in enumerate(recipes):
+        for b in recipes[n + 1:]:
+            assert max(abs(a.get(t, 0) - b.get(t, 0)) for t in set(a) | set(b)) >= 1.0 - 0.1  # rounding to 0.1 pp
 
 
 def test_without_the_tables_the_endpoint_says_503(client, tmp_path):
