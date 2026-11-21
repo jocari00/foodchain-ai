@@ -229,3 +229,30 @@ def test_latex_in_answers_becomes_plain_text():
     raw = r"\[ 2,35\% \times \frac{7,2}{36,6} \approx 0,5\% \] y \text{Impacto Nutella}"
     assert plain_math(raw).split() == ["2,35%", "×", "7,2", "/", "36,6", "≈", "0,5%", "y", "Impacto", "Nutella"]
     assert plain_math("**+2,4 %** sin fórmulas") == "**+2,4 %** sin fórmulas"
+
+
+class _Response:
+    def __init__(self, status, text="", body=None):
+        self.status_code, self.text, self._body, self.headers = status, text, body, {}
+
+    def json(self):
+        return self._body
+
+
+def test_groq_tool_use_failed_is_retried(monkeypatch):
+    """QA2-5: Groq answered 400 tool_use_failed (a malformed tool name from the model) once; a second try worked."""
+    replies = [_Response(400, '{"error":{"code":"tool_use_failed","failed_generation":"search_products<|channel|>"}}'),
+               _Response(200, body={"choices": [{"message": {"content": "ok"}}]})]
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: replies.pop(0))
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm, "api_key", lambda provider: "test")
+    assert llm._post("groq", {})["content"] == "ok"
+
+
+def test_other_bad_requests_are_not_retried(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: calls.append(1) or _Response(400, '{"error":"bad model"}'))
+    monkeypatch.setattr(llm, "api_key", lambda provider: "test")
+    with pytest.raises(llm.LLMError):
+        llm._post("groq", {})
+    assert len(calls) == 1
