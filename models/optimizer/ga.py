@@ -55,8 +55,8 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
             "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values()) - (not kept)}
 
 
-ADDITIVE = re.compile(r"^en:e\d|flavouring|aroma|emulsifier|stabiliser|thickener|gelling|humectant|raising-agent|"
-                      r"colour|preservative|antioxidant|acidity-regulator|^en:acid$")  # E-numbers, flavourings, additive classes
+ADDITIVE = re.compile(r"^en:e(?!42[01]|95[0-9]|96[0-9])\d|flavouring|aroma|emulsifier|stabiliser|thickener|gelling|humectant|raising-agent|"
+                      r"colour|preservative|antioxidant|acidity-regulator|^en:acid$")  # E-numbers (not bulk polyols E420/E421/E95x/E96x), flavourings, additive classes
 ADDITIVE_MAX_RISE = 0.01  # they may rise by at most 1 point (QA4: Coca-Cola got 6.5% phosphoric acid in place of sugar)
 
 
