@@ -121,8 +121,14 @@ def why(changed: list[dict], gained: int, cut: float, commodity: str | None) -> 
 
 @router.post("/copilot/reformulate")
 def reformulate(req: ReformulateRequest, lang: i18n.Lang = "en"):
-    """Reformulations of a product (C9). `lang` (en/es) only changes product and ingredient names."""
-    return i18n.copilot_response(_reformulate(req), lang)
+    """Reformulations of a product (C9). `lang` (en/es) changes names, generated sentences and error explanations."""
+    try:
+        result = _reformulate(req)
+    except HTTPException as e:
+        if isinstance(e.detail, str):
+            e.detail = i18n.copilot_error(e.detail, lang)
+        raise
+    return i18n.copilot_response(result, lang)
 
 
 def _reformulate(req: ReformulateRequest):

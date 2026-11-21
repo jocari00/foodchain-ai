@@ -25,6 +25,16 @@ def product(code, items, grade="d"):
             "nutriscore_grade": grade, "nova_group": 4}
 
 
+def spanish_product(code):
+    """Same recipe as 1111111, but the label texts are Spanish (as in OFF products from Spain)."""
+    texts = {"en:wheat-flour": "Harina de trigo", "en:sugar": "azúcar", "en:palm-oil": "aceite de palma", "en:cocoa": "cacao",
+             "en:salt": "sal"}
+    items = [("en:wheat-flour", 40), ("en:sugar", 30), ("en:palm-oil", 20), ("en:cocoa", 8), ("en:salt", 2)]
+    row = product(code, items)
+    row["ingredients"] = json.dumps([{**ingredient(t, p), "text": texts[t]} for t, p in items])
+    return row
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     (tmp_path / "clean").mkdir()
@@ -33,7 +43,8 @@ def client(tmp_path, monkeypatch):
     rows = [product("1111111", [("en:wheat-flour", 40), ("en:sugar", 30), ("en:palm-oil", 20), ("en:cocoa", 8), ("en:salt", 2)]),
             product("2222222", [("en:sugar", 100)]),
             product("3333333", [("en:unknown-blob", 80), ("en:sugar", 20)]),  # a garbled list: one unrecognised blob
-            product("4444444", [("en:sugar", 90), ("en:salt", 10)], grade="a")]  # printed A, but only sugar and salt
+            product("4444444", [("en:sugar", 90), ("en:salt", 10)], grade="a"),  # printed A, but only sugar and salt
+            spanish_product("5555555")]
     con.register("frame", pd.DataFrame(rows))
     con.sql(f"COPY frame TO '{(tmp_path / 'clean' / 'off_spain.parquet').as_posix()}' (FORMAT parquet)")
     profile = pd.DataFrame({"token": TOKENS, **{n: [float(PROFILE[t][i]) for t in TOKENS] for i, n in enumerate(NUTRIENTS)}})
@@ -95,6 +106,27 @@ def test_the_official_grade_comes_with_the_estimated_one_and_a_far_estimate_is_f
     assert far["warnings"][0]["text"].startswith("The grade estimated")
     spanish = client.post("/copilot/reformulate?lang=es", json={"code": "4444444"}).json()
     assert spanish["warnings"][0]["text"].startswith("La nota estimada")
+
+
+def test_the_why_sentence_uses_the_localized_ingredient_names_not_the_labels_language(client):  # QA-53
+    for lang, start, end in (("en", "Moves ", "Every original function is still covered."),
+                             ("es", "Pasa ", "Todas las funciones originales siguen cubiertas.")):
+        body = client.post(f"/copilot/reformulate?lang={lang}", json={"code": "5555555", "goal": "nutriscore"}).json()
+        assert body["reformulations"], body
+        for r in body["reformulations"]:
+            moved = [c for c in r["changes"] if c["to_pct"] < c["from_pct"]]
+            gained = [c for c in r["changes"] if c["to_pct"] > c["from_pct"]]
+            if moved and gained:  # the sentence names the same ingredients as the table next to it
+                assert r["why"].startswith(start) and moved[0]["name"] in r["why"] and gained[0]["name"] in r["why"]
+            assert r["why"].endswith(end)
+
+
+def test_the_error_explanations_come_in_spanish_too(client):  # QA-54
+    garbled = client.post("/copilot/reformulate?lang=es", json={"code": "3333333"})
+    assert garbled.status_code == 422 and garbled.json()["detail"].startswith("El 80% de esta receta no tiene perfil nutricional")
+    missing = client.post("/copilot/reformulate?lang=es", json={"code": "9999999"})
+    assert missing.status_code == 404 and missing.json()["detail"] == "No hay ningún producto con el código 9999999"
+    assert client.post("/copilot/reformulate", json={"code": "9999999"}).json()["detail"] == "No product with code 9999999"
 
 
 def test_proposals_that_look_identical_are_not_repeated(client):

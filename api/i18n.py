@@ -187,7 +187,7 @@ def radar_response(result: dict, lang: Lang) -> dict:
 
 def copilot_response(result: dict, lang: Lang) -> dict:
     """Product name, and every ingredient {id, name} in the original recipe and in each reformulation's recipe
-    and changes. (The generated `why` sentence stays as the optimizer wrote it.)"""
+    and changes; the `why` sentence is rebuilt from those localized names in both languages."""
     code = (result.get("product") or {}).get("code")
     if code:
         translated = product_names([code], lang)
@@ -199,10 +199,10 @@ def copilot_response(result: dict, lang: Lang) -> dict:
     for items in lists:
         for item in items:
             item["name"] = ingredient_name(item.get("id"), item.get("name"), lang)
+    for r in result.get("reformulations") or []:  # in both languages, from the names localized just above (QA-53)
+        if "why" in r:
+            r["why"] = why_text(r, result.get("commodity"), lang)
     if lang == "es":
-        for r in result.get("reformulations") or []:
-            if "why" in r:
-                r["why"] = why_text(r, result.get("commodity"), lang)
         result["caveats"] = [CAVEATS_ES.get(c, c) for c in result.get("caveats") or []]
         for warning in result.get("warnings") or []:
             warning["text"] = WARNINGS_ES.get(warning.get("code"), warning["text"])
@@ -276,11 +276,44 @@ def note_text(note: str | None, lang: Lang, commodity: str | None = None) -> str
     return note
 
 
-def why_text(reformulation: dict, commodity: str | None, lang: Lang) -> str:
-    """The Copilot's one-line explanation, rebuilt from the proposal's own fields (same logic as copilot.why)."""
+def copilot_error(detail: str, lang: Lang) -> str:
+    """The Copilot's 404/422 explanations in `lang` (QA-54). Unknown sentences stay as they are."""
     if lang == "en":
-        return reformulation["why"]
+        return detail
+    if detail.startswith("No product with code "):
+        return f"No hay ningún producto con el código {detail.removeprefix('No product with code ')}"
+    if detail.startswith("This product has fewer than 2 ingredients"):
+        return "Este producto tiene menos de 2 ingredientes con una proporción estimada."
+    if detail.startswith("No commodity makes up 5%"):
+        return "Ninguna materia prima supone el 5% o más de esta receta: no hay nada que reducir."
+    if detail.startswith("The nutrition of this recipe cannot be estimated"):
+        return "No se puede estimar la nutrición de esta receta (sus ingredientes no tienen perfil nutricional)."
+    garbled = re.match(r"(\d+)% of this recipe has no nutrient profile", detail)
+    if garbled:
+        return (f"El {garbled.group(1)}% de esta receta no tiene perfil nutricional (su lista de ingredientes probablemente "
+                "está mal leída), así que no se puede estimar su nutrición.")
+    return detail
+
+
+def why_text(reformulation: dict, commodity: str | None, lang: Lang) -> str:
+    """The Copilot's one-line explanation, rebuilt from the proposal's own fields (same logic as copilot.why), in
+    `lang`, using the ingredient names already localized in `changes` (so an English page never says "Harina de trigo")."""
     changed = reformulation.get("changes") or []
+    if lang == "en":
+        down = [c for c in changed if c["to_pct"] < c["from_pct"]]
+        up = [c for c in changed if c["to_pct"] > c["from_pct"]]
+        parts = []
+        if down and up:
+            parts.append(f"Moves {down[0]['from_pct'] - down[0]['to_pct']:.0f} points from {down[0]['name']} to {up[0]['name']}")
+        effects = []
+        gained = reformulation.get("points_gained") or 0
+        if gained:
+            effects.append(f"{abs(gained)} Nutri-Score point{'s' if abs(gained) != 1 else ''} {'better' if gained > 0 else 'worse'}")
+        cut = reformulation.get("exposure_cut_pp") or 0
+        if commodity and cut:
+            effects.append(f"{abs(cut):.0f} pp {'less' if cut > 0 else 'more'} {commodity_name(commodity, 'en').lower()}")
+        sentence = ". ".join(parts + ([", ".join(effects)] if effects else []))
+        return (sentence[:1].upper() + sentence[1:] + ". " if sentence else "") + "Every original function is still covered."
     down = [c for c in changed if c["to_pct"] < c["from_pct"]]
     up = [c for c in changed if c["to_pct"] > c["from_pct"]]
     parts = []
