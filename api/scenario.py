@@ -121,6 +121,7 @@ def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, lim
                e.declared_share::DOUBLE
         FROM exposure e JOIN products p USING (code)
         WHERE e.commodity = $c AND e.exposure_pct >= $m
+          AND coalesce(trim(p.name), '') <> ''   -- no name in any language: counted above, not listed (QA-25)
         ORDER BY e.exposure_pct DESC, e.code
         LIMIT $limit
         """,
