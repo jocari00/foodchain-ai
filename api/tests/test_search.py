@@ -126,3 +126,9 @@ def test_a_barcode_typed_as_the_name_falls_back_to_the_brand(client):
     # QA2-25: OFF has a Lindt bar whose name is its barcode.
     r = client.get("/products/search", params={"q": "lindt"}).json()["results"]
     assert {x["code"]: x["name"] for x in r}["4000539107245"] == "Lindt"
+
+
+@pytest.mark.parametrize("q", ["a(", "[abc", "c++", "**", "a\\", "cola|leche", "a{2"])
+def test_regex_characters_in_the_query_do_not_crash(client, q):
+    # #143 review: the query goes into a regexp for whole-word ranking; it must be matched literally.
+    assert client.get("/products/search", params={"q": q}).status_code == 200

@@ -164,7 +164,8 @@ def search_products(q: str, limit: int = 20) -> list[dict]:
 
 
 def _search(where: str, n: str, words: list[str], limit: int) -> list[dict]:
-    params = {"n": n, "limit": limit, **{f"w{i}": w for i, w in enumerate(words)}}
+    rx = re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", n)  # the query as a literal inside a regex: "a(" must not crash
+    params = {"n": n, "rx": rx, "limit": limit, **{f"w{i}": w for i, w in enumerate(words)}}
     words_in_name = " + ".join(f"(strip_accents(lower(coalesce(products.name, ''))) LIKE '%' || $w{i} || '%')::INT"
                                for i in range(len(words))) or "FALSE"
     rows = _cursor().execute(
@@ -177,7 +178,7 @@ def _search(where: str, n: str, words: list[str], limit: int) -> list[dict]:
             {words_in_name} DESC,                                                       -- every query word in the name
             strip_accents(lower(coalesce(c.name, ''))) LIKE '%' || $n || '%' DESC,     -- Spanish category contains the query (QA2-3, QA2-24)
             strip_accents(lower(array_to_string(list_filter(categories_tags, x -> starts_with(x, 'en:') AND NOT contains(x, ' ')), ' '))) LIKE '%' || replace($n, ' ', '-') || '%' DESC,  -- "cola": en:colas, not horsetail (es:cola-de-caballo)
-            regexp_matches(strip_accents(lower(coalesce(products.name, ''))), '(^|[^a-z0-9])' || $n || '([^a-z0-9]|$)') DESC,
+            regexp_matches(strip_accents(lower(coalesce(products.name, ''))), '(^|[^a-z0-9])' || $rx || '([^a-z0-9]|$)') DESC,
             strip_accents(lower(coalesce(json_extract_string(ingredients, '$[0].text'), ''))) LIKE $n || '%' DESC,
             (coalesce(brands, '') <> '' AND category IS NOT NULL) DESC,
             length(products.name), code
