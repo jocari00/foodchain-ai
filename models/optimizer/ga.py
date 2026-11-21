@@ -10,7 +10,7 @@ best valid one, so the comparison isolates what the GA's selection adds.
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from models.optimizer import recipe as R
 
@@ -25,6 +25,7 @@ class Problem:
     commodity: str | None = None  # the commodity whose exposure to cut (goals "exposure" / "both")
     max_shift: float = 0.10  # an ingredient may move by at most 10 percentage points
     seed: int = 8
+    keep: dict[str, float] = field(default_factory=dict)  # token -> least share it must keep (what the product is named after)
 
     def __post_init__(self):
         if self.goal not in GOALS:
@@ -38,7 +39,8 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
     checks = R.check(recipe, p.original, p.ctx, p.max_shift)
     points = R.nutri_points(recipe, p.ctx)
     expo = R.exposure(recipe, p.ctx, p.commodity) if p.commodity else 0.0
-    valid = all(checks.values()) and points is not None
+    kept = all(recipe.get(t, 0.0) >= floor for t, floor in p.keep.items())
+    valid = all(checks.values()) and points is not None and kept
     gained = (p.base_points - points) if points is not None and p.base_points is not None else 0
     cut = p.base_exposure - expo
     if p.goal == "nutriscore":
@@ -49,7 +51,7 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
         goal_value = gained + cut / 10
     return {"valid": valid, "checks": checks, "points": points, "points_gained": gained, "exposure": expo,
             "exposure_cut": cut, "improved": valid and (gained >= 1 or cut >= 1.0),
-            "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values())}
+            "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values()) - (not kept)}
 
 
 def repair(recipe: dict[str, float], p: Problem) -> dict[str, float]:

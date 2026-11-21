@@ -31,6 +31,7 @@ MIN_EXPOSURE_PCT = 5.0
 MAX_UNKNOWN_SHARE = 0.5  # above this the nutrition is mostly a guess (typically one garbled OCR ingredient): refuse
 NEAR_TWIN_PP = 1.0  # two proposals closer than this on every ingredient count as one
 FAR_GRADE_LETTERS = 2  # warn when the estimated starting grade is this many letters or more from the printed one
+KEEP_DEFINING = 0.5  # an ingredient named in the product's name or categories keeps at least this fraction of its share
 
 _ctx: R.Context | None = None
 _lock = threading.Lock()
@@ -105,6 +106,26 @@ def changes(original: dict[str, float], candidate: dict[str, float], ctx: R.Cont
     return sorted(out, key=lambda c: c["from_pct"] - c["to_pct"], reverse=True)
 
 
+def defining_tokens(product: dict, original: dict[str, float]) -> set[str]:
+    """Ingredients the product is named after: their name (hazelnut, cocoa, coffee) appears in the product's name or in
+    one of its OFF categories ("cocoa-and-hazelnuts-spreads"). A reformulation must not turn the product into something
+    else, so these keep most of their share (QA2-6: the Copilot removed the hazelnut from a hazelnut spread)."""
+    category_words = " ".join(str(tag).split(":")[-1].replace("-", " ") for tag in product.get("categories") or [])
+    title = product.get("name") or ""
+    haystack = f" {functions.normalize(title + ' ' + category_words)} "
+    out = set()
+    for token in original:
+        slug = functions.normalize(token.split(":")[-1].replace("-", " "))
+        if len(slug) >= 4 and (f" {slug} " in haystack or f" {slug}s " in haystack or f" {slug}es " in haystack):
+            out.add(token)
+    return out
+
+
+def keep_floors(defining: set[str], original: dict[str, float], commodity: str | None, ctx: R.Context) -> dict[str, float]:
+    """The least share each defining ingredient must keep: half of it, except the commodity the person asked to cut
+    (cutting cocoa in a cocoa spread is the goal), which only has to stay in the recipe at all."""
+    return {t: 0.001 if commodity and ctx.commodity.get(t) == commodity else KEEP_DEFINING * original[t] for t in defining}
+
 def why(changed: list[dict], gained: int, cut: float, commodity: str | None) -> str:
     down = [c for c in changed if c["to_pct"] < c["from_pct"]]
     up = [c for c in changed if c["to_pct"] > c["from_pct"]]
@@ -152,7 +173,10 @@ def _reformulate(req: ReformulateRequest):
             commodity = None
     if R.nutri_points(original, ctx) is None:
         raise HTTPException(status_code=422, detail="The nutrition of this recipe cannot be estimated (no nutrient profiles for its ingredients).")
-    problem = ga.Problem(original, ctx, goal=req.goal if commodity or req.goal == "nutriscore" else "nutriscore", commodity=commodity)
+    # what the product is named after keeps most of its share, so a hazelnut spread stays a hazelnut spread (QA2-6)
+    keep = keep_floors(defining_tokens(product, original), original, commodity, ctx)
+    problem = ga.Problem(original, ctx, goal=req.goal if commodity or req.goal == "nutriscore" else "nutriscore", commodity=commodity,
+                         keep=keep)
     unknown = R.unknown_share(original, ctx)
     if unknown > MAX_UNKNOWN_SHARE:
         raise HTTPException(status_code=422, detail=f"{100 * unknown:.0f}% of this recipe has no nutrient profile (its "
