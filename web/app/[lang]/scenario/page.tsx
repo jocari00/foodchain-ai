@@ -4,6 +4,15 @@ import { asLocale, backtestVerdict, commodityName, dictionary, path } from "@/li
 import { Legend, LineChart } from "../ui/charts";
 import ScenarioControls from "./controls";
 
+// True when some month of the path sits on the other side of zero from where it ends, or the path turns back after its
+// peak by more than half a point (QA-24): the lag estimates are noisy, and the page says so instead of hiding it.
+function againstTheEnd(path: number[]): boolean {
+  const end = path[path.length - 1];
+  if (!end) return false;
+  const peak = end > 0 ? Math.max(...path) : Math.min(...path);
+  return path.some((v) => Math.sign(v) === -Math.sign(end) && Math.abs(v) > 0.05) || Math.abs(peak - end) > 0.5;
+}
+
 // "What if cocoa rises 40%?": the category's shelf-price path over 12 months (C5), how the model did on the
 // 2024–2026 months it never saw (backtest), and the products that contain the most of the commodity.
 export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">) {
@@ -56,6 +65,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
                       points: impactPath.map((v, i) => ({ x: i === 0 ? t.now : `+${i}m`, y: v })),
                     }]}
                   />
+                  {againstTheEnd(impactPath) && <p className="fine">{t.pathNote}</p>}
                   <p className="fine">{t.typical(lower, (result.category.typical_exposure_pct ?? 0).toLocaleString(lang, { maximumFractionDigits: 1 }))}</p>
                 </>
               ) : (
