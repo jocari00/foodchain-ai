@@ -13,7 +13,7 @@ export default function LangSwitch({ lang, label }: { lang: Locale; label: strin
       {LOCALES.map((l) => {
         const to = pathname.replace(/^\/(en|es)(?=\/|$)/, `/${l}`) + (query ? `?${query}` : "");
         return (
-          <Link key={l} href={to} hrefLang={l} aria-current={l === lang ? "true" : undefined}>
+          <Link prefetch={false} key={l} href={to} hrefLang={l} aria-current={l === lang ? "true" : undefined}>
             {l.toUpperCase()}
           </Link>
         );

@@ -33,7 +33,7 @@ export default async function SearchPage(props: PageProps<"/[lang]/search">) {
           <ul className="alt-list">
             {results.map((p) => (
               <li key={p.code}>
-                <Link href={path(lang, `/products/${p.code}`)} className="alt-name">{p.name ?? p.code}</Link>
+                <Link prefetch={false} href={path(lang, `/products/${p.code}`)} className="alt-name">{p.name ?? p.code}</Link>
                 <span className="sub">{[p.brands, p.category].filter(Boolean).join(", ")}</span>
                 <span className="alt-figures">
                   {p.nutriscore && <span className={`nutri nutri-${p.nutriscore}`} title="Nutri-Score">{p.nutriscore.toUpperCase()}</span>}
@@ -47,7 +47,7 @@ export default async function SearchPage(props: PageProps<"/[lang]/search">) {
           <h2>{t.popular}</h2>
           <div className="row">
             {["nocilla", "nutella", "galletas", "café molido", "pan de molde", "chocolate negro", "aceite de girasol"].map((s) => (
-              <Link key={s} className="pill" href={path(lang, `/search?q=${encodeURIComponent(s)}`)}>{s}</Link>
+              <Link prefetch={false} key={s} className="pill" href={path(lang, `/search?q=${encodeURIComponent(s)}`)}>{s}</Link>
             ))}
           </div>
         </section>

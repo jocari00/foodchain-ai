@@ -118,7 +118,7 @@ a.link:hover { color: var(--focus); }
 
 /* Narrow screens: the sidebar becomes a top bar (brand, language, login), then the sections as a scrolling row. */
 @media (max-width: 960px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px;
     padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--rule); }
   .navlinks { order: 3; flex-basis: 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; margin: 0 -6px; }
@@ -415,3 +415,18 @@ html .chart text { font-size: 8px; }
 html .chart .end-label { font-size: 9px; }
 html .dash .panel .chart { max-height: 300px; }
 html .market .spark { max-width: 260px; }
+
+/* Narrow screens, terminal layer. The rules above are prefixed with `html`, which beats the base 960 px media query
+   (QA-51), so the phone layout is restated here with the same specificity: sidebar → top bar, sections in a row. */
+@media (max-width: 960px) {
+  html .app { grid-template-columns: minmax(0, 1fr); }  /* minmax: let content shrink below its min-content width */
+  html .sidebar { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+    padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--rule); }
+  html .navlinks { order: 3; flex-basis: 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; margin: 0 -4px; }
+  html .navlinks a { padding: 6px 8px; border-left: 0; border-bottom: 2px solid transparent; }
+  html .navlinks a[aria-current="page"] { border-bottom-color: var(--amber); }
+  html .appbar { padding: 0 12px; gap: 10px; }
+  html .appbar-search { flex: 1 1 auto; }
+  html .content { padding: 0 12px; }
+  html .footer { padding: 10px 12px; }
+}

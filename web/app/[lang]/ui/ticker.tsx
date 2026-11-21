@@ -17,7 +17,7 @@ export default async function Ticker({ lang }: { lang: Locale }) {
       {radar.commodities.map((c) => {
         const change = c.price.change_1m_pct;
         return (
-          <Link key={c.id} className="tick" href={path(lang, `/scenario?commodity=${c.id}`)}>
+          <Link prefetch={false} key={c.id} className="tick" href={path(lang, `/scenario?commodity=${c.id}`)}>
             <b>{commodityName(lang, c.id, c.name)}</b>
             <span>{euro(c.price.value, lang)}{perUnit(c.price.unit)}</span>
             {change !== null && (
