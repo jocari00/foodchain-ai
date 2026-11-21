@@ -80,6 +80,8 @@ _LATEX = [
     (re.compile(r"\\(?:quad|qquad|[,;:! ])"), " "),                      # LaTeX spaces
     (re.compile(r"(?<=\s);(?=\s)"), ""),                                 # a stray ";" left from "\;"
     (re.compile(r"[ \t]{2,}"), " "),
+    # rule 18 asks for [name](/es/products/code) links; a name left in brackets without a URL shows its brackets (QA4-10)
+    (re.compile(r"(?<!\!)\[([^\[\]\n]+)\](?![(:\[])"), r"\1"),
 ]
 
 
