@@ -221,3 +221,11 @@ def test_no_language_reminder_without_a_clue(client, fake_llm):
     calls = fake_llm(answer("ok"))
     agent.run("Nocilla")
     assert calls[0]["messages"][-1]["content"] == "Nocilla"
+
+
+def test_latex_in_answers_becomes_plain_text():
+    """QA-5: the live model still wrote \\[ 2,35\\% \\times \\frac{7,2}{36,6} \\approx 0,5\\% \\] despite rule 13."""
+    from api.agent.agent import plain_math
+    raw = r"\[ 2,35\% \times \frac{7,2}{36,6} \approx 0,5\% \] y \text{Impacto Nutella}"
+    assert plain_math(raw).split() == ["2,35%", "×", "7,2", "/", "36,6", "≈", "0,5%", "y", "Impacto", "Nutella"]
+    assert plain_math("**+2,4 %** sin fórmulas") == "**+2,4 %** sin fórmulas"
