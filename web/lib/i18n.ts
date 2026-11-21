@@ -5,6 +5,17 @@ export const LOCALES = ["en", "es"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 
+// How the backtest's model figure compares with what really happened (QA-2): the caption must follow the numbers.
+export type BacktestVerdict = "close" | "under" | "over" | "wrong";
+
+export function backtestVerdict(model: number, actual: number): BacktestVerdict {
+  const gap = Math.abs(model - actual);
+  if (gap <= Math.max(2, 0.25 * Math.abs(actual))) return "close"; // within 2 points or a quarter of the real move
+  // The real months went the other way (a figure under 1 point is "no move", not a direction).
+  if (Math.min(Math.abs(model), Math.abs(actual)) >= 1 && Math.sign(model) !== Math.sign(actual)) return "wrong";
+  return Math.abs(model) < Math.abs(actual) ? "under" : "over";
+}
+
 export function isLocale(value: string): value is Locale {
   return (LOCALES as readonly string[]).includes(value);
 }
@@ -75,7 +86,12 @@ const en = {
     unreliable: (name: string) => `Our price model for ${name} did not beat simple baselines on 2024–2026 data, so we show which products contain it, but no price estimate. That is a finding, not a gap: ${name} is a small share of what these products cost.`,
     backtestTitle: "Would the model have seen 2024 coming?", backtestRange: (to: string) => `Dec 2023 = 100, to ${to}`,
     worldPrice: (name: string) => `World ${name} price`, shelfActual: "Shelf price, actual", shelfModel: "Shelf price, our model",
-    backtestText: (model: string, actual: string, under: boolean) => `Trained only on 2015–2023, then run month by month with the real world prices. It predicted ${model} against an actual ${actual}: ${under ? "it gets the direction right and underestimates a shock bigger than anything in its training years." : "close to what happened."}`,
+    backtestText: (model: string, actual: string, verdict: BacktestVerdict) => `Trained only on 2015–2023, then run month by month with the real world prices. It predicted ${model} against an actual ${actual}: ${{
+      close: "close to what happened.",
+      under: "it gets the direction right and underestimates a shock bigger than anything in its training years.",
+      over: "it gets the direction right but overestimates the move.",
+      wrong: "it got the direction wrong: the real months went the other way.",
+    }[verdict]}`,
     noBacktest: "No backtest for this commodity yet.",
     mostExposed: (name: string) => `Products with the most ${name}`, atLeast: (n: string) => `${n} products contain at least 1%`,
     product: "Product", content: (name: string) => `${name} content`, shelfPrice: "Shelf price",
@@ -208,7 +224,12 @@ const es: Dictionary = {
     unreliable: (name) => `Nuestro modelo de precios para ${name} no superó a las referencias simples con datos de 2024–2026, así que mostramos qué productos lo contienen, pero sin estimar el precio. Es un hallazgo, no un hueco: ${name} pesa poco en el coste de estos productos.`,
     backtestTitle: "¿Habría visto venir el modelo 2024?", backtestRange: (to) => `Dic 2023 = 100, hasta ${to}`,
     worldPrice: (name) => `Precio mundial (${name})`, shelfActual: "Precio en el lineal, real", shelfModel: "Precio en el lineal, nuestro modelo",
-    backtestText: (model, actual, under) => `Entrenado solo con 2015–2023 y después ejecutado mes a mes con los precios mundiales reales. Predijo ${model} frente a un ${actual} real: ${under ? "acierta la dirección e infravalora un choque mayor que cualquiera de sus años de entrenamiento." : "muy cerca de lo que pasó."}`,
+    backtestText: (model, actual, verdict) => `Entrenado solo con 2015–2023 y después ejecutado mes a mes con los precios mundiales reales. Predijo ${model} frente a un ${actual} real: ${{
+      close: "cerca de lo que pasó.",
+      under: "acierta la dirección e infravalora un choque mayor que cualquiera de sus años de entrenamiento.",
+      over: "acierta la dirección pero sobrestima el movimiento.",
+      wrong: "se equivocó de dirección: los meses reales fueron en sentido contrario.",
+    }[verdict]}`,
     noBacktest: "Aún no hay backtest para esta materia prima.",
     mostExposed: (name) => `Productos con más ${name}`, atLeast: (n) => `${n} productos contienen al menos un 1%`,
     product: "Producto", content: (name) => `Contenido de ${name}`, shelfPrice: "Precio en el lineal",
