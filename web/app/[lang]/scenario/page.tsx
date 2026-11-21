@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getBacktest, getCommodities, monthLabel, pct, runScenario } from "@/lib/api";
-import { asLocale, commodityName, dictionary, path } from "@/lib/i18n";
+import { asLocale, backtestVerdict, commodityName, dictionary, path } from "@/lib/i18n";
 import { Legend, LineChart } from "../ui/charts";
 import ScenarioControls from "./controls";
 
@@ -87,7 +87,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
                   ]} />
                   <p className="small muted">
                     {t.backtestText(pct(backtest.model_change_pct ?? 0, lang), pct(backtest.actual_change_pct ?? 0, lang),
-                      (backtest.model_change_pct ?? 0) < (backtest.actual_change_pct ?? 0))}
+                      backtestVerdict(backtest.model_change_pct ?? 0, backtest.actual_change_pct ?? 0))}
                   </p>
                 </>
               ) : (
