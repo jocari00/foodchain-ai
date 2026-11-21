@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getBacktest, getCommodities, monthLabel, pct, runScenario } from "@/lib/api";
+import { count, getBacktest, getCommodities, monthLabel, pct, runScenario } from "@/lib/api";
 import { asLocale, backtestVerdict, commodityName, dictionary, path } from "@/lib/i18n";
 import { Legend, LineChart } from "../ui/charts";
 import ScenarioControls from "./controls";
@@ -126,7 +126,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
           <section className="panel">
             <div className="panel-head">
               <h3>{t.mostExposed(lower)}</h3>
-              <span className="small muted">{t.atLeast(result.exposed_products.toLocaleString(lang))}</span>
+              <span className="small muted">{t.atLeast(count(result.exposed_products, lang), result.products.length)}</span>
             </div>
             <div className="table-wrap">
               <table className="table">
