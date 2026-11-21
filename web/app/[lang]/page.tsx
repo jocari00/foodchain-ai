@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { euro, getRadar, monthLabel, pct, perUnit, type MonthValue, type RadarCommodity } from "@/lib/api";
+import { count, euro, getRadar, monthLabel, pct, perUnit, type MonthValue, type RadarCommodity } from "@/lib/api";
 import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 import { Legend, LineChart, Sparkline } from "./ui/charts";
 
@@ -47,7 +47,7 @@ function MarketRow({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Loc
       <td className="r market-price">{euro(c.price.value, lang)}<small>{perUnit(c.price.unit)}</small></td>
       <td className={`r delta ${direction(change)}`}>{pct(change, lang)}</td>
       <td className="hide-sm spark-cell"><div className="spark"><Sparkline values={c.price.history.slice(-24).map((m) => m.value)} color={`var(--${c.id})`} height={28} /></div></td>
-      <td className="r hide-sm">{c.exposed_products.toLocaleString(lang)}</td>
+      <td className="r hide-sm">{count(c.exposed_products, lang)}</td>
     </tr>
   );
 }
@@ -75,7 +75,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
             ? t.radar.headline(times(peak, t, lang), story.start.slice(0, 4), Math.round(shelfEnd - 100))
             : t.radar.headlineFallback}
         </h1>
-        <p className="lead">{t.radar.lead(links.toLocaleString(lang))}</p>
+        <p className="lead">{t.radar.lead(count(links, lang))}</p>
       </section>
 
       <section className="kpis" aria-label={t.radar.pricesTitleBare}>
@@ -95,7 +95,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
         )}
         <Link prefetch={false} className="kpi" href={path(lang, "/search")}>
           <span className="kpi-label">{t.radar.kpiLinks}</span>
-          <span className="kpi-value">{links.toLocaleString(lang)}</span>
+          <span className="kpi-value">{count(links, lang)}</span>
           <span className="kpi-foot">{t.radar.kpiLinksFoot}</span>
         </Link>
         {worstHarvest && (

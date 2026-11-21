@@ -14,6 +14,8 @@ export default async function Ticker({ lang }: { lang: Locale }) {
   }
   return (
     <div className="ticker-inner">
+      {/* the arrows are the change over the last month; the tables use 12 months (QA-11) */}
+      <span className="tick tick-label">{dictionary(lang).ticker.period}</span>
       {radar.commodities.map((c) => {
         const change = c.price.change_1m_pct;
         return (

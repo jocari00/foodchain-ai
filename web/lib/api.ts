@@ -229,8 +229,8 @@ export function getBacktest(commodity: string): Promise<Backtest | null> {
   return getJson<Backtest>(`/commodities/${encodeURIComponent(commodity)}/backtest`);
 }
 
-export async function getRisk(): Promise<Risk> {
-  return (await getJson<Risk>("/risk")) ?? { countries: [], model: null };
+export async function getRisk(lang?: Locale): Promise<Risk> {
+  return (await getJson<Risk>("/risk", lang)) ?? { countries: [], model: null };
 }
 
 // "2026-09" -> "Sep 2026"; "2026-09" -> "Sep '26" (short)
@@ -242,8 +242,13 @@ export function monthLabel(month: string, short = false, lang: Locale = "en"): s
 
 // 5.142 EUR/kg -> "€5.14"; 301.4 EUR/mt -> "€301"
 export function euro(value: number, lang: Locale = "en"): string {
-  const n = value >= 100 ? Math.round(value).toLocaleString(lang) : value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const n = value >= 100 ? count(Math.round(value), lang) : value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return lang === "es" ? `${n} €` : `€${n}`;
+}
+
+/** 6,493 / 6.493: a count with thousands separators in both languages (es-ES would print "6493", QA-15). */
+export function count(value: number, lang: Locale = "en"): string {
+  return value.toLocaleString(lang, { useGrouping: "always" } as Intl.NumberFormatOptions);
 }
 
 // +3.4% / -1.2% in either language (Spanish uses a decimal comma)
