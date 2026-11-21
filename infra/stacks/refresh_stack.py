@@ -61,6 +61,7 @@ class RefreshStack(Stack):
         task = ecs.FargateTaskDefinition(
             self, "OffRefreshTask", family="foodchain-off-refresh",
             cpu=2048, memory_limit_mib=8192,  # start here; check the peak memory in CloudWatch after a run
+            ephemeral_storage_gib=30,  # the 7.9 GB dump is downloaded to disk first (#107), plus DuckDB temp files
             task_role=lab_role, execution_role=lab_role,
         )
         task.add_container(

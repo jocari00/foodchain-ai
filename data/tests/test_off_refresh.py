@@ -91,6 +91,9 @@ def test_staging_paths_follow_data_dir(monkeypatch):
 
 # --- #88: Hugging Face token + retries ------------------------------------------------------------------------
 
+import sys  # noqa: E402
+import types  # noqa: E402
+
 import duckdb  # noqa: E402
 
 
@@ -130,19 +133,100 @@ def test_main_fails_clearly_with_exit_2_and_publishes_nothing(data_dir, monkeypa
     monkeypatch.delenv("HF_TOKEN", raising=False)
     assert off_refresh.main("t9") == 2
     err = capsys.readouterr().err
-    assert "nothing published" in err and "token" in err
+    assert "nothing published" in err and "429" in err
     assert not (data_dir / "clean").exists()
 
 
-def test_source_prefers_off_source_then_token_then_public_url(monkeypatch):
+class FakeHTTPError(Exception):
+    """Like huggingface_hub's HfHubHTTPError: the status code is on e.response."""
+    def __init__(self, status):
+        super().__init__(f"{status} Client Error")
+        self.response = types.SimpleNamespace(status_code=status)
+
+
+def fake_hf(monkeypatch, outcomes, local="/tmp/off/food.parquet"):
+    """Replace huggingface_hub.hf_hub_download: each call takes the next outcome (an exception or 'ok')."""
+    calls = []
+
+    def hf_hub_download(**kwargs):
+        calls.append(kwargs)
+        outcome = outcomes[min(len(calls), len(outcomes)) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return local
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(hf_hub_download=hf_hub_download))
+    return calls
+
+
+def test_off_source_is_used_as_is(monkeypatch):
     monkeypatch.setenv("OFF_SOURCE", "/tmp/food.parquet")
-    assert off_refresh.source() == "/tmp/food.parquet"
-    monkeypatch.delenv("OFF_SOURCE")
-    monkeypatch.delenv("HF_TOKEN", raising=False)
-    monkeypatch.delenv("LLM_SECRET_NAME", raising=False)
-    assert off_refresh.source() == off_refresh.OFF_URL  # anonymous
+    assert off_refresh.fetch_dump() == "/tmp/food.parquet"
+
+
+def test_downloads_from_hf_with_the_token_and_retries_429(monkeypatch, data_dir):
+    monkeypatch.delenv("OFF_SOURCE", raising=False)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
-    assert off_refresh.source() == off_refresh.OFF_HF
+    calls = fake_hf(monkeypatch, [FakeHTTPError(429), "ok"])
+    waits = []
+    assert off_refresh.fetch_dump(sleep=waits.append) == "/tmp/off/food.parquet"
+    assert len(calls) == 2 and waits == [30]
+    expected = {"repo_id": "openfoodfacts/product-database", "repo_type": "dataset", "filename": "food.parquet",
+                "token": "hf_test"}
+    assert expected.items() <= calls[0].items()
+
+
+def test_hf_failure_falls_back_to_the_mirror(monkeypatch, data_dir, capsys):
+    monkeypatch.delenv("OFF_SOURCE", raising=False)
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    fake_hf(monkeypatch, [FakeHTTPError(429)])  # every attempt: 429
+    mirror = data_dir / "raw" / "off" / "food.parquet"
+    mirror.parent.mkdir(parents=True)
+    mirror.write_bytes(b"PAR1")
+    assert off_refresh.fetch_dump(sleep=lambda s: None) == str(mirror)
+    assert "Using the S3 mirror instead" in capsys.readouterr().out
+
+
+def test_hf_failure_without_a_mirror_is_dump_unavailable(monkeypatch, data_dir):
+    monkeypatch.delenv("OFF_SOURCE", raising=False)
+    fake_hf(monkeypatch, [FakeHTTPError(404)])  # not retried
+    with pytest.raises(off_refresh.DumpUnavailable, match="no mirror"):
+        off_refresh.fetch_dump(sleep=lambda s: None)
+
+
+def test_main_reports_dump_unavailable_with_exit_2(monkeypatch, data_dir, capsys):
+    def unavailable():
+        raise off_refresh.DumpUnavailable("Hugging Face failed (429) and there is no mirror")
+    monkeypatch.setattr(off_refresh, "fetch_dump", unavailable)
+    assert off_refresh.main("t10") == 2
+    assert "nothing published" in capsys.readouterr().err
+    assert not (data_dir / "clean").exists()
+
+
+def test_successful_download_updates_the_s3_mirror(monkeypatch):
+    uploads = []
+
+    class FakeS3:
+        def upload_file(self, local, bucket, key):
+            uploads.append((local, bucket, key))
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: FakeS3()))
+    monkeypatch.setenv("DATA_DIR", "s3://foodchain-bucket")
+    off_refresh.upload_mirror("/tmp/off/food.parquet")
+    assert uploads == [("/tmp/off/food.parquet", "foodchain-bucket", "raw/off/food.parquet")]
+
+
+def test_mirror_upload_failure_is_not_fatal(monkeypatch, capsys):
+    class BrokenS3:
+        def upload_file(self, *a):
+            raise RuntimeError("AccessDenied")
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: BrokenS3()))
+    monkeypatch.setenv("DATA_DIR", "s3://foodchain-bucket")
+    off_refresh.upload_mirror("/tmp/off/food.parquet")  # no exception
+    assert "Mirror not updated" in capsys.readouterr().out
+
+
+def test_retryable_status_codes():
+    assert off_refresh.retryable(FakeHTTPError(429)) and off_refresh.retryable(FakeHTTPError(503))
+    assert not off_refresh.retryable(FakeHTTPError(404)) and not off_refresh.retryable(FakeHTTPError(403))
 
 
 def test_token_from_the_secrets_manager_secret(monkeypatch):

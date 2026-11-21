@@ -8,19 +8,23 @@ If validation fails, nothing is published and the script exits with an error, so
 tables (never a new off_spain next to an old exposure). Same pattern as the price refresh (data/pipeline_lambda.py).
 
 On AWS this is the ECS Fargate task of infra/stacks/refresh_stack.py (image: data/off.Dockerfile), with
-DATA_DIR=s3://<bucket>. The 7.9 GB dump is never downloaded: DuckDB reads only the Spain rows and the
-columns off_spain.py needs, straight from Hugging Face (OFF_SOURCE). It is too big for Lambda (15 min limit).
+DATA_DIR=s3://<bucket>. It is too big for Lambda (15 min limit).
 
-Hugging Face rate-limits anonymous downloads from AWS addresses (HTTP 429, #88). So:
-- with a Hugging Face read token the dump is read through hf:// with that token: HF_TOKEN in the environment
-  (locally, from .env), or on AWS the HF_TOKEN key of the JSON secret named by LLM_SECRET_NAME (Secrets Manager;
-  the task definition only holds the secret's name, never the token);
-- the remote read is retried with exponential backoff on 429 / 5xx (5 attempts, waits 30 s → 4 min), then the task
-  fails with a clear message and a non-zero exit code.
+Getting the 7.9 GB dump (#107). Streaming it through DuckDB from AWS failed: Hugging Face answers 429 to AWS
+addresses even with a token (DuckDB's HEAD requests don't carry it), and once with a UnicodeDecodeError. So:
+1. download it with huggingface_hub.hf_hub_download (sends the token on every request, handles HF's Xet storage)
+   to local disk (OFF_DOWNLOAD_DIR, default /tmp/off; the task has 30 GB), retried on 429 / 5xx;
+2. after a successful download, keep a copy in the data lake as the mirror: ${DATA_DIR}/raw/off/food.parquet
+   (raw/ expires after 90 days). A failed mirror upload is logged, never fatal;
+3. if Hugging Face still fails, read that mirror instead (a slightly older dump), and say so in the log;
+4. with neither, the task fails with a clear message, publishes nothing and exits 2.
+The token comes from HF_TOKEN (locally, from .env) or the HF_TOKEN key of the Secrets Manager secret named by
+LLM_SECRET_NAME (the task definition only holds the secret's name). DuckDB then reads the local file (or the S3
+mirror) and keeps only the Spain rows and the columns off_spain.py needs.
 
 Run locally from the repo root (use a scratch folder, not your real ./data):
     DATA_DIR=./data-scratch WRITE_REPORT=0 python data/off_refresh.py
-OFF_SOURCE can point to a local food.parquet instead of the remote file (e.g. for a quick test).
+OFF_SOURCE can point to a local food.parquet instead of downloading it (e.g. for a quick test).
 """
 
 import os
@@ -35,13 +39,16 @@ import ingredients
 import off_spain
 import storage
 
-OFF_URL = "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet"
-OFF_HF = "hf://datasets/openfoodfacts/product-database/food.parquet"  # same file, authenticated with HF_TOKEN
+HF_REPO, HF_FILE = "openfoodfacts/product-database", "food.parquet"  # a Hugging Face dataset
 ATTEMPTS = 5
 FIRST_WAIT_S, MAX_WAIT_S = 30, 480
 # Only transient answers are retried: 429 and 5xx. A 403/404 (wrong path, no access) fails at once instead of after
 # ~7.5 min of waiting (review on #93).
 RETRYABLE = ("HTTP 429", "Too Many Requests", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504")
+
+
+class DumpUnavailable(Exception):
+    """Neither Hugging Face nor the S3 mirror could provide the dump."""
 
 # Table (path under DATA_DIR, without .parquet) -> columns that must exist. The FIRST one must never be empty;
 # only true keys go first: many OFF fields are legitimately empty (no category, no nutrition, no ingredient text),
@@ -81,15 +88,16 @@ def hf_token() -> str | None:
     return json.loads(secret).get("HF_TOKEN") or None
 
 
-def source() -> str:
-    """Where to read the dump: OFF_SOURCE if set (tests, local files); else hf:// with a token, else the public URL."""
-    if os.getenv("OFF_SOURCE"):
-        return os.environ["OFF_SOURCE"]
-    token = hf_token()
-    if token:
-        os.environ["HF_TOKEN"] = token  # storage.connect() adds it as a DuckDB secret on every connection
-        return OFF_HF
-    return OFF_URL
+def mirror_path() -> str:
+    return storage.path("raw", "off", "food.parquet")
+
+
+def retryable(e: Exception) -> bool:
+    """HTTP 429 or 5xx, from huggingface_hub (status code on e.response) or DuckDB (in the message)."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if status is not None:
+        return status == 429 or 500 <= status < 600
+    return any(code in str(e) for code in RETRYABLE)
 
 
 def with_retries(step, sleep=time.sleep):
@@ -97,17 +105,65 @@ def with_retries(step, sleep=time.sleep):
     for attempt in range(1, ATTEMPTS + 1):
         try:
             return step()
-        except (duckdb.HTTPException, duckdb.IOException) as e:
-            if attempt == ATTEMPTS or not any(code in str(e) for code in RETRYABLE):
+        except Exception as e:  # noqa: BLE001 (only 429/5xx are retried; anything else is raised as is)
+            if attempt == ATTEMPTS or not retryable(e):
                 raise
             wait = min(FIRST_WAIT_S * 2 ** (attempt - 1), MAX_WAIT_S)
-            print(f"Remote read failed ({str(e)[:120]}); retry {attempt}/{ATTEMPTS - 1} in {wait} s", flush=True)
+            print(f"Download failed ({str(e)[:120]}); retry {attempt}/{ATTEMPTS - 1} in {wait} s", flush=True)
             sleep(wait)
+
+
+def download_from_hf(sleep=time.sleep) -> str:
+    """The dump on local disk, downloaded from Hugging Face with the token (if any)."""
+    from huggingface_hub import hf_hub_download  # in data/off.Dockerfile
+
+    token = hf_token()
+    folder = os.getenv("OFF_DOWNLOAD_DIR", "/tmp/off")
+    print(f"Downloading {HF_REPO}/{HF_FILE} from Hugging Face ({'with' if token else 'without'} a token) ...",
+          flush=True)
+    return with_retries(lambda: hf_hub_download(repo_id=HF_REPO, repo_type="dataset", filename=HF_FILE,
+                                                token=token, local_dir=folder), sleep=sleep)
+
+
+def upload_mirror(local: str):
+    """Keep the fresh dump in the data lake as the fallback. Only on S3; a failure is logged, not fatal."""
+    target = mirror_path()
+    if not storage.is_s3(target):
+        return
+    try:
+        import boto3
+
+        bucket, key = target.removeprefix("s3://").split("/", 1)
+        boto3.client("s3").upload_file(local, bucket, key)
+        print(f"Mirror updated: {target}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"Mirror not updated ({e!r}); the refresh goes on", flush=True)
+
+
+def mirror_exists() -> bool:
+    con = storage.connect()
+    return bool(con.sql(f"SELECT * FROM glob('{mirror_path()}')").fetchall())
+
+
+def fetch_dump(sleep=time.sleep) -> str:
+    """Where off_spain reads the dump from: OFF_SOURCE, a fresh Hugging Face download, or the S3 mirror."""
+    if os.getenv("OFF_SOURCE"):
+        return os.environ["OFF_SOURCE"]
+    try:
+        local = download_from_hf(sleep=sleep)
+        upload_mirror(local)
+        return local
+    except Exception as e:  # noqa: BLE001 (HF refused or failed: try the mirror)
+        print(f"Hugging Face download failed: {str(e)[:200]}", flush=True)
+        if mirror_exists():
+            print(f"Using the S3 mirror instead (an older dump): {mirror_path()}", flush=True)
+            return mirror_path()
+        raise DumpUnavailable(f"Hugging Face failed ({str(e)[:150]}) and there is no mirror at {mirror_path()}")
 
 
 def run_steps(run_id: str):
     """Run the usual scripts, but read the remote dump and write every output to staging/off-<run_id>/."""
-    off_spain.RAW = source()
+    off_spain.RAW = fetch_dump()
     off_spain.OUT = ingredients.CLEAN = exposure.PRODUCTS = staged(run_id, "clean/off_spain")
     ingredients.OUT = exposure.INGREDIENTS = staged(run_id, "clean/ingredients")
     ingredients.OUT_UNIQUE = staged(run_id, "clean/unique_ingredients")
@@ -118,8 +174,7 @@ def run_steps(run_id: str):
     for name, step in [("off_spain", off_spain), ("ingredients", ingredients), ("exposure", exposure)]:
         start = time.time()
         print(f"=== {name} ...", flush=True)
-        # Only off_spain reads the remote dump; the other two read the staged tables.
-        with_retries(step.main) if step is off_spain else step.main()
+        step.main()
         print(f"=== {name} done in {time.time() - start:.0f} s", flush=True)
 
 
@@ -175,10 +230,9 @@ def main(run_id: str | None = None) -> int:
     start = time.time()
     try:
         run_steps(run_id)
-    except (duckdb.HTTPException, duckdb.IOException) as e:
-        hint = "" if os.getenv("HF_TOKEN") else " No Hugging Face token was found (HF_TOKEN / LLM_SECRET_NAME): add one."
-        print(f"FAILED, nothing published (the live tables are unchanged): could not read the Open Food Facts dump "
-              f"after {ATTEMPTS} attempts: {str(e)[:200]}.{hint}", file=sys.stderr, flush=True)
+    except (DumpUnavailable, duckdb.HTTPException, duckdb.IOException) as e:
+        print(f"FAILED, nothing published (the live tables are unchanged): could not get the Open Food Facts dump: "
+              f"{str(e)[:300]}", file=sys.stderr, flush=True)
         return 2
     problems = validate(run_id)
     if problems:
