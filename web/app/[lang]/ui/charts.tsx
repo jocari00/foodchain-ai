@@ -57,7 +57,7 @@ export function LineChart({
   }, []);
 
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img"
+    <svg className="chart line-chart" viewBox={`0 0 ${W} ${height}`} role="img"
          aria-label={series.map((s) => s.name).join(", ")}>
       {ticks(lo, hi).map((t) => (
         <g key={t}>

@@ -474,3 +474,25 @@ html .market .spark-cell { width: auto; }
 .table td .swatch { display: inline-block; vertical-align: middle; margin-right: 6px; }
 .table td:has(> .swatch) { white-space: nowrap; }
 .table td.row { flex-wrap: nowrap; }  /* QA2-27: the Copilot swatch never wraps above its ingredient */
+
+/* ---- Final review (list #4) ---- */
+/* QA4-1, phones: the six sections wrap onto two rows instead of hiding Reformulate and Ask off-screen */
+@media (max-width: 720px) {
+  html .navlinks { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+}
+/* QA4-2, phones: "Has the shelf followed?" fits: no category sub-line, headers may wrap, a narrower first column */
+@media (max-width: 720px) {
+  .table.followed .sub { display: none; }
+  .table.followed th { white-space: normal; }
+  .table.followed td:first-child { min-width: 0; }
+  .table.followed th, .table.followed td { padding-left: 6px; padding-right: 6px; }
+}
+/* QA4-3: driver labels wrap up to tablet width too, not only on phones */
+@media (max-width: 1100px) {
+  .bar-label { white-space: normal; overflow: visible; line-height: 1.25; }
+}
+/* QA4-4: chart labels stay readable when the 720-unit-wide SVG shrinks to a phone (≈ 9–10 px on screen) */
+@media (max-width: 720px) {
+  html .line-chart text { font-size: 18px; }   /* line charts only: the gauge's own SVG has a different scale */
+  html .line-chart .end-label { font-size: 19px; }
+}
