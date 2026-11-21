@@ -26,7 +26,7 @@ NUTRIENTS = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "
 REQUIRED = ["energy-kcal", "fat", "sugars", "proteins", "salt"]  # a candidate without these is skipped
 MIN_TARGET_NUTRIENTS = 4  # the product itself needs at least this many of NUTRIENTS (the distance uses the ones it has)
 MIN_RECOGNISED = 3  # a candidate's ingredient list must have this many recognised ingredients (or be short and clean)
-MIN_RECOGNISED_ZERO = 5  # ...and this many to claim 0% of a commodity the category normally has (QA-4, wheat in bread)
+MIN_KNOWN, KNOWN_SHARE = 3, 0.6  # to claim 0% of a commodity the category normally has: known ingredients (QA-4, wheat in bread)
 TYPICAL_PCT = 20.0  # the commodity is "normal" in a category when the median product has at least this much of it
 SUGAR_CLAIMED_G = 10.0  # a candidate with this many g of sugars per 100 g but no sugar ingredient has a broken list (QA-4)
 MIN_POOL = 10  # products a category needs to be used
@@ -56,11 +56,17 @@ def readable_list(ingredients: str | None) -> bool:
 
 
 def trusted_zero(ingredients: str | None) -> bool:
-    """A 0% claim needs more evidence than a readable list: at least MIN_RECOGNISED_ZERO recognised ingredients, or a
-    short clean list. Used where the category normally contains the commodity (bread without any wheat flour)."""
-    recognised, total = _recognised(ingredients)
-    return recognised >= MIN_RECOGNISED_ZERO or (0 < total <= 2 and recognised == total)
-
+    """A 0% claim needs more evidence than a readable list. OFF gives every entry an id, garbage included ("PAN ESPEC
+    INGREDAT" -> es:pan-espec-ingredat), so the real signal is `is_in_taxonomy`: at least MIN_KNOWN entries and
+    KNOWN_SHARE of them known, or a short list that is entirely known. Used where the category normally contains the
+    commodity (bread without any wheat flour). Measured on the real tables by Bosco's Claude Code (QA2-2)."""
+    try:
+        entries = [i for i in json.loads(ingredients or "[]") if isinstance(i, dict)]
+    except (TypeError, ValueError):
+        return False
+    known = sum(1 for i in entries if i.get("is_in_taxonomy") == 1)
+    share = known / len(entries) if entries else 0.0
+    return (known >= MIN_KNOWN and share >= KNOWN_SHARE) or (0 < len(entries) <= 2 and known == len(entries))
 
 def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
     return con.execute(

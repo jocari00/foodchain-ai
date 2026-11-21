@@ -8,7 +8,7 @@ from models.substitutes import finder
 
 
 GOOD = '[{"id": "en:cocoa", "text": "cocoa"}, {"id": "en:sugar", "text": "sugar"}, {"id": "en:milk", "text": "milk"}]'
-RICH = "[" + ", ".join(f'{{"id": "en:i{n}", "text": "i{n}"}}' for n in range(6)) + "]"  # a well-read list: 6 recognised ingredients
+RICH = "[" + ", ".join(f'{{"id": "en:i{n}", "text": "i{n}", "is_in_taxonomy": 1}}' for n in range(6)) + "]"  # a well-read list: 6 known ingredients (OFF is_in_taxonomy)
 
 
 def nutriments(kcal, fat, sugars, proteins=5.0, salt=0.1):
@@ -51,7 +51,7 @@ def test_a_broken_ingredient_list_is_never_an_alternative_but_a_short_clean_one_
     # Same nutrition as c1, 0% cocoa: it would be the best "less exposed" swap if its list were believed.
     add(con, "thin", "Thin list", '[{"id": null, "text": "CRE"}, {"id": "en:x", "text": "x"}, {"id": null, "text": "LOT 12"}]',
         nutriments(549, 34, 32), cocoa=0.0)
-    add(con, "oil", "One clean ingredient", '[{"id": "en:cocoa-butter", "text": "cocoa butter"}]', nutriments(548, 34, 31), cocoa=0.0)
+    add(con, "oil", "One clean ingredient", '[{"id": "en:cocoa-butter", "text": "cocoa butter", "is_in_taxonomy": 1}]', nutriments(548, 34, 31), cocoa=0.0)
     codes = [s["code"] for s in finder.find(con, "c0", "cocoa", k=20)["substitutes"]]
     assert "thin" not in codes and "oil" in codes
     assert finder.readable_list(None) is False and finder.readable_list("not json") is False and finder.readable_list("[]") is False
@@ -76,7 +76,9 @@ def test_one_missing_nutrition_value_does_not_block_the_search(con):  # QA-34
 
 def test_a_zero_in_a_category_that_normally_has_the_commodity_needs_a_well_read_list(con):  # QA-4 (wheat in bread)
     # Chocolates are ~40% cocoa at the median: a 0% from a 3-ingredient list is a gap, from a well-read list it is real.
-    add(con, "garbled", "Barely read", GOOD, nutriments(549, 34, 32), cocoa=0.0)
+    # OFF gives garbage an id too; only is_in_taxonomy tells (here 1 of 6 known)
+    garbled = "[" + ", ".join(f'{{"id": "es:g{n}", "text": "g{n}", "is_in_taxonomy": {1 if n == 0 else 0}}}' for n in range(6)) + "]"
+    add(con, "garbled", "Barely read", garbled, nutriments(549, 34, 32), cocoa=0.0)
     add(con, "wellread", "Carob bar", RICH, nutriments(548, 34, 31), cocoa=0.0)
     codes = [s["code"] for s in finder.find(con, "c0", "cocoa", k=20)["substitutes"]]
     assert "wellread" in codes and "garbled" not in codes
