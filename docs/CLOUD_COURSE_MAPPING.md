@@ -123,5 +123,5 @@ The whole system runs in AWS Academy Learner Lab (`us-east-1`, LabRole, budget p
 |---|---|---|---|
 | GitHub Actions CI + Trivy SAST | 16 | Pol | #90 → PR #104 (waiting to run on GitHub) |
 | ~~RED dashboard, metric filters, Logs Insights queries~~ ✅ done (#94); X-Ray blocked by the lab | 14 | Jordi | #91 |
-| Fargate refresh retries + Hugging Face token | 06, 11 | Martí | #88 → merged (#93), AWS rerun in progress |
+| ~~Fargate refresh on AWS~~ ✅ runs end to end (2 min 46 s); validation blocked an incomplete HF export | 06, 11 | Martí | #88, #93, #107, #109 |
 | ~~SageMaker C7 run evidence~~ ✅ done (34 min on AWS) | 17 | Bosco | #87, #95 |

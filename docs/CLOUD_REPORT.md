@@ -37,6 +37,7 @@ Final version for the 24 Nov 2026 presentation. Architecture diagrams and the li
 | **Step Functions price refresh** | ✅ **Succeeded in 22 s:** ingest 17 s → validate 2 s (valid: new Oct 2026 prices, 5,678 rows vs 5,670 live) → publish 2 s | 20 Nov |
 | **Load test** (`infra/load_test.py`, 40 requests per endpoint, 4 in parallel) | ✅ **200 requests, 0 errors.** Warm p50: API 0.36–0.48 s, website 0.82–1.09 s. Max 6.6–8.7 s = new Lambda instances cold-starting while scaling (table below) | 20 Nov |
 | **Fargate product refresh, first run** | ❌ Failed after 2.5 min: Hugging Face **HTTP 429** (anonymous rate limit on AWS IPs). **Staging held:** nothing was published and the site was unaffected. Fix: HF token from Secrets Manager + retries (#93) | 20 Nov |
+| **Fargate product refresh, after the fix** (#109) | ✅ **Ran end to end on AWS in 2 min 46 s:** downloaded the 7.7 GB dump from Hugging Face with the token, updated the S3 mirror, then Spain subset 37 s → ingredients 13 s → exposure 8 s → validation. ⛔ **Validation refused to publish, correctly:** exposure fell from 47,557 to 42,285 rows (>10%). We checked why: about 3,500 Spanish products (e.g. Mercadona, Lidl, Carretilla, edited in 2026) are **missing from that day's Hugging Face export but still on openfoodfacts.org**, so the export was incomplete. The live tables kept the last good version (4 Oct dump) | 21 Nov |
 | **SageMaker training job, C7** (Bosco's lab) | First try failed on library versions (fixed in #87); the retry **completed in 34 min**, top-1 28.2% vs 15.1% for the best baseline ([screenshot](figures/cloud/sagemaker-training-jobs.png)) | 20 Nov |
 | **Observability** (#94) | `AgentAnswers`, `AgentAnswerMs`, `AgentToolCalls{Tool}` metrics appear after one agent question; the saved "Agent tool usage" query returns rows. X-Ray is blocked by the lab (see limitations) | 20 Nov |
 | **AI agent through the deployed API** | Uses the new tools on AWS (e.g. "How can I make Nocilla healthier?" → search → product → `reformulate` → substitutes, answered in Spanish). Offline eval: **97% task success (29/30)**. 24 of the questions were used during development; the 6 new ones all pass | 20 Nov |
@@ -85,7 +86,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 | SNS alerts | ✅ | Refresh not published, alerts stuck in the DLQ |
 | SQS + dead-letter queue | ✅ | `foodchain-alerts` + DLQ (3 tries) + alarm |
 | DynamoDB | ✅ | Watchlists, on-demand + TTL |
-| ECS Fargate product refresh | 🔨 fix merged, AWS rerun pending | First AWS run hit the HF rate limit (staging protected the data); the token + retries fix is merged (#93); rerun on AWS in progress |
+| ECS Fargate product refresh | ✅ pipeline | Runs end to end on AWS in under 3 min (#109). The 21 Nov run was blocked by validation (incomplete upstream export), so **no new data was published**: products are still from the 4 Oct dump |
 | SageMaker training jobs | ✅ | C7 trained on AWS (34 min) |
 | Athena + Glue | ✅ | |
 | Secrets Manager | ✅ | |
@@ -100,7 +101,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **Network:** the Fargate security group is outbound-only; the website calls the API server-side.
 - **Identity, as far as the lab allows:** every service runs as the pre-created **LabRole** (we can't create roles). Where possible, access goes through resource policies (EventBridge → Lambda permission, ECR pull policy). Tests fail on any IAM resource.
 - **Users** (#100–#106): watchlist login with **Cognito**: OAuth2 authorization code + PKCE, the ID token in an httpOnly cookie, and **the API validates the JWT** (signature, issuer, audience, expiry, verified e-mail). Each user sees and deletes only their own alerts. Redirects after login are restricted to same-site paths.
-- **Data integrity:** both refresh pipelines write to `staging/`, validate, and only then publish (proven by the Fargate 429 on 20 Nov).
+- **Data integrity:** both refresh pipelines write to `staging/`, validate, and only then publish. This was proven twice on AWS: the Hugging Face 429 on 20 Nov, and an incomplete Hugging Face export (about 3,500 products missing) blocked on 21 Nov.
 
 ## Challenges and limitations
 
@@ -109,8 +110,9 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **10 concurrent Lambda executions per account:** the pipeline steps run one at a time; a live audience demo must stay within it.
 - **Cold starts (10–17 s)** after idle: we warm the site before demos.
 - **A CloudFormation dependency cycle** (the Cognito callback needs the web URL, the web needs the API URL, the API needs the client id) was solved by moving the Cognito ids into a secret read at runtime.
-- **External data sources fail:** a Hugging Face 429 on AWS IPs, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token and explicit headers, and staging means a failure never reaches users.
+- **External data sources fail:** a Hugging Face 429 on AWS IPs, DuckDB's remote read failing from AWS, an **incomplete Hugging Face export**, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token, downloading with `huggingface_hub`, an S3 mirror and explicit headers. Staging + validation means a bad upstream file never reaches users.
 - **Tooling surprises:** in WSL, Docker's Windows credential helper broke the ECR login mid-deploy (worked around with a temporary `DOCKER_CONFIG`); DuckDB 2.0 broke our queries (pinned below 2).
+- **The S3 mirror holds the incomplete 21 Nov export.** If Hugging Face fails next week, the fallback is that same file; validation would block it again, so the site stays safe, but the products wouldn't refresh until a complete export appears.
 - **Session credentials expire (~4 h),** so there's no continuous deployment; deploys are one manual command. CI on every PR (tests + Trivy security scan) is planned (#90).
 
 ## Outside Learner Lab, we would
