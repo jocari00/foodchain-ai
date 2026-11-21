@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import {
   getProduct,
   getProductExposure,
@@ -10,6 +9,7 @@ import {
   type Substitutes,
 } from "@/lib/api";
 import { authConfig, currentUser } from "@/lib/auth";
+import NotFoundView from "../../ui/not-found-view";
 import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
 // One product: what it is made of, how exposed it is to each commodity, what a world price shock would do to its
@@ -48,7 +48,7 @@ function Alternatives({ name, commodity, result, t, lang }: { name: string; comm
         <ul className="alt-list">
           {result.substitutes.map((s) => (
             <li key={s.code}>
-              <Link href={path(lang, `/products/${s.code}`)} className="alt-name">{s.name ?? s.code}</Link>
+              <Link prefetch={false} href={path(lang, `/products/${s.code}`)} className="alt-name">{s.name ?? s.code}</Link>
               {s.brands && <span className="sub">{s.brands}</span>}
               <span className="alt-figures num">
                 <span style={{ color: `var(--${commodity})` }}>{s.exposure_pct.toFixed(0)}% {name.toLowerCase()}</span>
@@ -73,7 +73,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
   const [product, exposure, login, user] = await Promise.all([
     getProduct(code, lang), getProductExposure(code, SHOCK, lang), authConfig(), currentUser(),
   ]);
-  if (!product) notFound();
+  if (!product) return <NotFoundView lang={lang} />;
   const exposed = exposure?.commodities ?? [];
   const [alternativesRaw, watches] = await Promise.all([
     Promise.all(exposed.map(async (c) => ({
@@ -92,7 +92,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
     <main className="page">
       <section className="split">
         <div className="head">
-          <Link href={path(lang, "/search")} className="small muted">{t.products}</Link>
+          <Link prefetch={false} href={path(lang, "/search")} className="small muted">{t.products}</Link>
           <h1>{product.name ?? product.code}</h1>
           <p className="lead">
             {[product.brands, category].filter(Boolean).join(", ") || t.unbranded}
@@ -107,7 +107,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
             {product.nova_group && <span className="pill">NOVA {product.nova_group}</span>}
             <span className="fine">{t.barcode(product.code)}</span>
           </div>
-          <Link className="btn" href={path(lang, `/copilot?code=${product.code}`)} style={{ alignSelf: "flex-start" }}>{t.reformulate}</Link>
+          <Link prefetch={false} className="btn" href={path(lang, `/copilot?code=${product.code}`)} style={{ alignSelf: "flex-start" }}>{t.reformulate}</Link>
         </div>
 
         <div className="stack">
@@ -120,7 +120,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
               </span>
               <span className="tag-foot">
                 <span>{t.shareOf(headline.exposure_pct.toFixed(0), headline.name.toLowerCase())}</span>
-                <Link href={path(lang, `/scenario?commodity=${headline.commodity}&shock=${SHOCK}`)}><b>{t.tryShock}</b></Link>
+                <Link prefetch={false} href={path(lang, `/scenario?commodity=${headline.commodity}&shock=${SHOCK}`)}><b>{t.tryShock}</b></Link>
               </span>
             </div>
           ) : exposed.length > 0 ? (

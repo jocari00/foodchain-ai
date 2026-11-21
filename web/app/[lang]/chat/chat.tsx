@@ -129,7 +129,7 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
       const parts = exposure.map((e) => `${Number(e.exposure_pct).toFixed(0)}% ${commodityName(lang, String(e.commodity), String(e.commodity).replaceAll("_", " ")).toLowerCase()}`).join(", ");
       return (
         <>
-          {t.opened} <Link className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
+          {t.opened} <Link prefetch={false} className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
           {parts && `: ${parts}`}
         </>
       );
