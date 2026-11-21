@@ -40,6 +40,14 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     if path.startswith("s3://"):
         con.sql("INSTALL httpfs; LOAD httpfs; CREATE SECRET (TYPE s3, PROVIDER credential_chain)")
+    # Category tags that have a real (not fallback) name in both languages (clean/taxonomy_names.parquet). Optional.
+    taxonomy = f"{config.DATA_DIR.rstrip('/')}/clean/taxonomy_names.parquet"
+    try:
+        con.sql(f"""CREATE TABLE tl AS SELECT coalesce(list(id), []::VARCHAR[]) AS ids FROM (
+            SELECT id FROM read_parquet('{taxonomy}') WHERE kind = 'category' AND lang = 'en' AND NOT is_fallback
+            INTERSECT SELECT id FROM read_parquet('{taxonomy}') WHERE kind = 'category' AND lang = 'es' AND NOT is_fallback)""")
+    except duckdb.IOException:
+        con.sql("CREATE TABLE tl AS SELECT []::VARCHAR[] AS ids")
     # Prefer the Spanish name, then the main one.
     name = """coalesce(
         list_filter(product_name, x -> x.lang = 'es')[1].text,
@@ -54,7 +62,10 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
             ingredients_text AS ingredients_texts,
             brands,
             categories_tags,
-            categories_tags[-1] AS category,
+            -- the most specific tag with a real name in English AND Spanish, then the last en: tag, then the last tag:
+            -- the last tag is often es:/fr:/pt: or an untranslated en: phrase (QA-26)
+            coalesce(list_filter(categories_tags, x -> list_contains(tl.ids, x))[-1],
+                     list_filter(categories_tags, x -> starts_with(x, 'en:'))[-1], categories_tags[-1]) AS category,
             nutriscore_grade,
             nova_group,
             coalesce(
@@ -62,7 +73,7 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
                 list_filter(ingredients_text, x -> x.lang = 'main')[1].text) AS ingredients_text,
             ingredients,
             nutriments
-        FROM read_parquet('{path}')
+        FROM read_parquet('{path}'), tl
         WHERE ingredients IS NOT NULL AND ingredients <> '[]'
     """)
     # Commodity exposure per product (data/exposure.py), used by scenarios. Optional: empty if not built yet.
