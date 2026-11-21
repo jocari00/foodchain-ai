@@ -68,7 +68,7 @@ Estimated from AWS prices:
 | S3 (~130 MB), DynamoDB (on-demand), SQS, SNS, Step Functions, Athena, Cognito (free tier) | ~$0 |
 | Lambda | $0 idle; the 200-request load test cost fractions of a cent |
 | Fargate | ~$0.12 per hour of task (2 vCPU / 8 GB): ~$0.05 per weekly run |
-| SageMaker | ~$0.10 for the 34-min C7 job (`ml.m5.xlarge`, ~$0.23/h) |
+| SageMaker | ~$0.12 for the C7 job (`ml.c5.xlarge` at $0.204/h, 2,022 billable seconds) |
 | **Total while deployed** | **≈ $1.5 / month + cents per run** |
 
 Why it's cheap: **no always-on resources**, and that rule was decided on purpose. No EC2, RDS, NAT gateway, load
@@ -85,7 +85,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 | SNS alerts | ✅ | Refresh not published, alerts stuck in the DLQ |
 | SQS + dead-letter queue | ✅ | `foodchain-alerts` + DLQ (3 tries) + alarm |
 | DynamoDB | ✅ | Watchlists, on-demand + TTL |
-| ECS Fargate product refresh | ✅ with a fix | First AWS run hit the HF rate limit; staging protected the data; token + retries in #93 |
+| ECS Fargate product refresh | 🔨 fix merged, AWS rerun pending | First AWS run hit the HF rate limit (staging protected the data); the token + retries fix is merged (#93); rerun on AWS in progress |
 | SageMaker training jobs | ✅ | C7 trained on AWS (34 min) |
 | Athena + Glue | ✅ | |
 | Secrets Manager | ✅ | |
