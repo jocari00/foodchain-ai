@@ -111,3 +111,27 @@ def test_commodities_and_scenario_count_exposed_products_the_same_way(client):
         r = client.post("/scenario", json={"commodity": commodity, "shock_pct": 10}).json()
         assert c[commodity]["exposed_products"] == r["exposed_products"]
     assert c["sugar"]["exposed_products"] == 0
+
+
+def test_products_without_a_name_are_counted_but_not_listed(client):
+    """QA-25: a product with no name in any language showed its barcode as the name; it still counts as exposed."""
+    data = config.DATA_DIR
+    ing = '[{"id": "en:x", "text": "x", "percent": null, "percent_estimate": 100, "ingredients": null}]'
+    duckdb.sql(f"""
+        COPY (SELECT * FROM read_parquet('{data}/clean/off_spain.parquet')
+              UNION ALL SELECT '2033105693851', []::STRUCT(lang VARCHAR, text VARCHAR)[], NULL, ['en:chocolates'],
+                               [{{'lang': 'main', 'text': 'x'}}], '{ing}', [], 'e', 4)
+        TO '{data}/clean/off_spain2.parquet' (FORMAT parquet)
+    """)
+    duckdb.sql(f"""
+        COPY (SELECT * FROM read_parquet('{data}/features/exposure.parquet')
+              UNION ALL SELECT '2033105693851', 'cocoa', 90.0, 0.0, 1)
+        TO '{data}/features/exposure2.parquet' (FORMAT parquet)
+    """)
+    import os
+    os.replace(f"{data}/clean/off_spain2.parquet", f"{data}/clean/off_spain.parquet")
+    os.replace(f"{data}/features/exposure2.parquet", f"{data}/features/exposure.parquet")
+    products.reset()
+    body = client.post("/scenario", json={"commodity": "cocoa", "shock_pct": 40}).json()
+    assert body["exposed_products"] == 4                                   # bar, milk, bisc + the nameless one
+    assert "2033105693851" not in [p["code"] for p in body["products"]]    # not shown with its barcode as a name
