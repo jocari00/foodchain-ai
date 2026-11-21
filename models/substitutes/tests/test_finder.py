@@ -7,6 +7,9 @@ import pytest
 from models.substitutes import finder
 
 
+GOOD = '[{"id": "en:cocoa", "text": "cocoa"}, {"id": "en:sugar", "text": "sugar"}, {"id": "en:milk", "text": "milk"}]'
+
+
 def nutriments(kcal, fat, sugars, proteins=5.0, salt=0.1):
     return [{"name": n, "100g": v} for n, v in
             [("energy-kcal", kcal), ("fat", fat), ("sugars", sugars), ("proteins", proteins), ("salt", salt)]]
@@ -17,7 +20,7 @@ def con():
     """12 chocolates (cocoa 70% down to 15%), 2 duplicates, 1 product without nutrition, 1 biscuit."""
     c = duckdb.connect()
     c.sql("CREATE TABLE products (code VARCHAR, name VARCHAR, brands VARCHAR, categories_tags VARCHAR[], "
-          "nutriments STRUCT(name VARCHAR, \"100g\" DOUBLE)[])")
+          "ingredients VARCHAR, nutriments STRUCT(name VARCHAR, \"100g\" DOUBLE)[])")
     c.sql("CREATE TABLE exposure (code VARCHAR, commodity VARCHAR, exposure_pct DOUBLE)")
     rows = [(f"c{i}", f"Choco {i}", "B", ["en:snacks", "en:chocolates"], nutriments(550 - i, 35 - i, 30 + 2 * i), 70 - 5 * i)
             for i in range(12)]
@@ -30,10 +33,44 @@ def con():
         ("unread", "Unreadable", "B", ["en:snacks", "en:chocolates"], nutriments(550, 35, 30), None),
     ]
     for code, name, brand, tags, nut, exp in rows:
-        c.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?)", [code, name, brand, tags, nut])
+        c.execute("INSERT INTO products VALUES (?, ?, ?, ?, ?, ?)", [code, name, brand, tags, GOOD, nut])
         if exp is not None:
             c.execute("INSERT INTO exposure VALUES (?, 'cocoa', ?)", [code, exp])
     return c
+
+
+def add(c, code, name, ingredients, nut, cocoa=None, sugar=None):
+    c.execute("INSERT INTO products VALUES (?, ?, 'B', ['en:snacks', 'en:chocolates'], ?, ?)", [code, name, ingredients, nut])
+    for commodity, value in (("cocoa", cocoa), ("sugar", sugar)):
+        if value is not None:
+            c.execute("INSERT INTO exposure VALUES (?, ?, ?)", [code, commodity, value])
+
+
+def test_a_broken_ingredient_list_is_never_an_alternative_but_a_short_clean_one_can_be(con):  # QA-4
+    # Same nutrition as c1, 0% cocoa: it would be the best "less exposed" swap if its list were believed.
+    add(con, "thin", "Thin list", '[{"id": null, "text": "CRE"}, {"id": "en:x", "text": "x"}, {"id": null, "text": "LOT 12"}]',
+        nutriments(549, 34, 32), cocoa=0.0)
+    add(con, "oil", "One clean ingredient", '[{"id": "en:cocoa-butter", "text": "cocoa butter"}]', nutriments(548, 34, 31), cocoa=0.0)
+    codes = [s["code"] for s in finder.find(con, "c0", "cocoa", k=20)["substitutes"]]
+    assert "thin" not in codes and "oil" in codes
+    assert finder.readable_list(None) is False and finder.readable_list("not json") is False and finder.readable_list("[]") is False
+
+
+def test_sugar_in_the_nutrition_table_but_not_in_the_ingredients_is_a_broken_list(con):  # QA-4
+    for code in ("c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "c10", "c11"):
+        con.execute("INSERT INTO exposure VALUES (?, 'sugar', 40.0)", [code])
+    add(con, "lostsugar", "Sugar lost", GOOD, nutriments(550, 35, 40), sugar=0.0)  # 40 g sugars, no sugar ingredient
+    add(con, "lowsugar", "Really low sugar", GOOD, nutriments(549, 35, 3), sugar=0.0)
+    codes = [s["code"] for s in finder.find(con, "c0", "sugar", k=20)["substitutes"]]
+    assert "lowsugar" in codes and "lostsugar" not in codes
+
+
+def test_one_missing_nutrition_value_does_not_block_the_search(con):  # QA-34
+    add(con, "nosalt", "No salt value", GOOD, [n for n in nutriments(540, 30, 35) if n["name"] != "salt"], cocoa=60.0)
+    r = finder.find(con, "nosalt", "cocoa", k=3)
+    assert r["note"] is None and r["substitutes"]
+    add(con, "empty", "Nothing", GOOD, [{"name": "energy-kcal", "100g": 500.0}], cocoa=60.0)
+    assert finder.find(con, "empty", "cocoa")["note"] == "This product has too little nutrition data to find similar products."
 
 
 def test_ours_returns_only_clearly_less_exposed_products_closest_first(con):

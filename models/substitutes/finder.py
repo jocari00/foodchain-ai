@@ -17,12 +17,16 @@ For a product and a commodity (e.g. cocoa):
 Works on a DuckDB connection with the API's `products` and `exposure` tables (api/products.py).
 """
 
+import json
 import random
 
 import pandas as pd
 
 NUTRIENTS = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
 REQUIRED = ["energy-kcal", "fat", "sugars", "proteins", "salt"]  # a candidate without these is skipped
+MIN_TARGET_NUTRIENTS = 4  # the product itself needs at least this many of NUTRIENTS (the distance uses the ones it has)
+MIN_RECOGNISED = 3  # a candidate's ingredient list must have this many recognised ingredients (or be short and clean)
+SUGAR_CLAIMED_G = 10.0  # a candidate with this many g of sugars per 100 g but no sugar ingredient has a broken list (QA-4)
 MIN_POOL = 10  # products a category needs to be used
 MIN_DROP_PP, MIN_DROP_REL = 5.0, 0.2  # "clearly less exposed": ≥5 points AND ≥20% lower
 METHODS = ("ours", "closest_nutrition", "random")
@@ -32,10 +36,22 @@ def _nutrient(name: str) -> str:
     return f"""list_filter(nutriments, lambda x: x.name = '{name}')[1]."100g"::DOUBLE AS "{name}" """
 
 
+def readable_list(ingredients: str | None) -> bool:
+    """False for lists that are packaging OCR or truncated: fewer than MIN_RECOGNISED ingredients with an OFF id, unless
+    the list is short and every entry is recognised (olive oil, sugar). Such a product's 0% of a commodity is a gap in
+    the data, not a fact, so it must not be offered as the "less exposed" alternative (QA-4)."""
+    try:
+        entries = json.loads(ingredients or "[]")
+    except (TypeError, ValueError):
+        return False
+    recognised = sum(1 for i in entries if isinstance(i, dict) and i.get("id"))
+    return recognised >= MIN_RECOGNISED or (0 < len(entries) <= 2 and recognised == len(entries))
+
+
 def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
     return con.execute(
         f"""
-        SELECT p.code, p.name, p.brands, p.categories_tags, coalesce(e.exposure_pct, 0)::DOUBLE AS exposure_pct,
+        SELECT p.code, p.name, p.brands, p.categories_tags, p.ingredients, coalesce(e.exposure_pct, 0)::DOUBLE AS exposure_pct,
                {", ".join(_nutrient(n) for n in NUTRIENTS)}
         FROM products p LEFT JOIN exposure e ON e.code = p.code AND e.commodity = $commodity
         WHERE {where}
@@ -49,6 +65,9 @@ def _pool(con, tag: str, code: str, commodity: str) -> pd.DataFrame:
                           "AND p.code IN (SELECT code FROM exposure)",  # exposure known (see step 0)
                      {"tag": tag, "code": code}, commodity)
     pool = pool.dropna(subset=REQUIRED + ["name"])
+    pool = pool[pool["ingredients"].map(readable_list).astype(bool)]  # QA-4: no broken lists among the candidates
+    if commodity == "sugar":  # sugars in the nutrition table but none among the ingredients: the list lost the sugar
+        pool = pool[~((pool.exposure_pct < 1.0) & (pool["sugars"] >= SUGAR_CLAIMED_G))]
     # OFF has the same product under several barcodes: keep one per name + brand.
     key = pool["name"].str.lower().str.strip() + "|" + pool["brands"].fillna("").str.lower().str.strip()
     return pool.loc[~key.duplicated()].reset_index(drop=True)
@@ -67,8 +86,8 @@ def find(con, code: str, commodity: str, k: int = 5, method: str = "ours", seed:
     if t.exposure_pct <= 0:
         result["note"] = f"This product contains no {commodity.replace('_', ' ')} that we can detect."
         return result
-    if pd.isna(t[REQUIRED]).any():
-        result["note"] = "This product has no nutrition data, so similar products cannot be found."
+    if t[NUTRIENTS].notna().sum() < MIN_TARGET_NUTRIENTS:  # QA-34: one missing value (say salt) must not block it
+        result["note"] = "This product has too little nutrition data to find similar products."
         return result
 
     # No categories comes back as None or pd.NA depending on the query: both mean no list.

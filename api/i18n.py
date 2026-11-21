@@ -222,8 +222,8 @@ NOTES_ES = {
         "exposición de cada producto a la materia prima respecto a la exposición típica de la categoría. Es una "
         "estimación, no una previsión del precio de un producto concreto.",
     # models/substitutes/finder.py
-    "This product has no nutrition data, so similar products cannot be found.":
-        "Este producto no tiene datos nutricionales, así que no se pueden buscar productos similares.",
+    "This product has too little nutrition data to find similar products.":
+        "Este producto tiene muy pocos datos nutricionales para buscar productos similares.",
     "Not enough similar products in its categories to suggest alternatives.":
         "No hay suficientes productos similares en sus categorías para sugerir alternativas.",
     "No clearly less-exposed product in this category.":
