@@ -99,3 +99,27 @@ def test_share_is_never_shifted_between_two_forms_of_the_same_commodity():  # QA
     p = ga.Problem(recipe, ctx, goal="nutriscore")
     rng = random.Random(0)
     assert all(ga.shift_move(recipe, p, rng) == recipe for _ in range(50))
+
+
+def test_crossover_gives_the_same_recipe_whatever_the_dict_order():  # QA4: results changed with PYTHONHASHSEED
+    import random
+    p = ga.Problem({"en:sugar": 0.5, "en:salt": 0.5}, make_ctx(), goal="nutriscore")
+    a = {"en:sugar": 0.4, "en:salt": 0.3, "en:palm-oil": 0.3}
+    b = {"en:salt": 0.6, "en:sugar": 0.4}
+    one = ga.crossover(a, b, p, random.Random(3))
+    two = ga.crossover(dict(reversed(list(a.items()))), dict(reversed(list(b.items()))), p, random.Random(3))
+    assert list(one.items()) == list(two.items())
+
+
+def test_additives_rise_by_at_most_one_point():  # QA4: Coca-Cola got 6.5% phosphoric acid in place of sugar
+    p = ga.Problem({"en:sugar": 0.10, "en:e338": 0.02, "en:water": 0.88}, make_ctx(), goal="nutriscore")
+    out = ga.repair({"en:sugar": 0.0, "en:e338": 0.10, "en:natural-flavouring": 0.05, "en:water": 0.85}, p)
+    # capped at original + 1 point before the shares are rescaled to 100%, so allow the rescale's few tenths
+    assert out["en:e338"] <= 0.035 and out.get("en:natural-flavouring", 0.0) <= 0.012
+    assert ga.repair({"en:sugar": 0.2, "en:water": 0.8}, p)["en:sugar"] > 0.15   # ordinary ingredients keep the 10-point rule
+
+
+def test_bulk_polyol_sweeteners_are_not_capped_like_additives():  # #146 review: maltitol is E965 but used by the tens of %
+    assert ga.ADDITIVE.search("en:e338") and ga.ADDITIVE.search("en:e150d") and ga.ADDITIVE.search("en:natural-flavouring")
+    assert not any(ga.ADDITIVE.search(t) for t in ["en:e420", "en:e965", "en:e968", "en:e953", "en:sugar", "en:maltitol"])
+    assert ga.ADDITIVE.search("en:e951") and ga.ADDITIVE.search("en:e955") and ga.ADDITIVE.search("en:e4202")  # aspartame, sucralose: tiny amounts
