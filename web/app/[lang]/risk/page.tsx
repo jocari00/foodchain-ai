@@ -11,7 +11,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
   const lang = asLocale((await props.params).lang);
   const t = dictionary(lang).risk;
   await connection();
-  const risk = await getRisk();
+  const risk = await getRisk(lang);
   const countries = [...risk.countries].sort((a, b) => b.bad_harvest_probability - a.bad_harvest_probability);
   const top = countries[0];
   const drivers = Object.entries(risk.model?.drivers ?? {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));

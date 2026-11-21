@@ -430,3 +430,5 @@ html .market .spark { max-width: 260px; }
   html .content { padding: 0 12px; }
   html .footer { padding: 10px 12px; }
 }
+
+html .tick-label { color: var(--ink-3); font-size: 0.7rem; }  /* QA-11 */
