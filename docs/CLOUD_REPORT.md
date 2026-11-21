@@ -86,7 +86,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 | SNS alerts | ✅ | Refresh not published, alerts stuck in the DLQ |
 | SQS + dead-letter queue | ✅ | `foodchain-alerts` + DLQ (3 tries) + alarm |
 | DynamoDB | ✅ | Watchlists, on-demand + TTL |
-| ECS Fargate product refresh | ✅ | Runs end to end on AWS in under 3 min (#109). Its validation blocked an incomplete upstream export on 21 Nov, so the site kept the last good data |
+| ECS Fargate product refresh | ✅ pipeline | Runs end to end on AWS in under 3 min (#109). The 21 Nov run was blocked by validation (incomplete upstream export), so **no new data was published**: products are still from the 4 Oct dump |
 | SageMaker training jobs | ✅ | C7 trained on AWS (34 min) |
 | Athena + Glue | ✅ | |
 | Secrets Manager | ✅ | |
@@ -112,6 +112,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **A CloudFormation dependency cycle** (the Cognito callback needs the web URL, the web needs the API URL, the API needs the client id) was solved by moving the Cognito ids into a secret read at runtime.
 - **External data sources fail:** a Hugging Face 429 on AWS IPs, DuckDB's remote read failing from AWS, an **incomplete Hugging Face export**, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token, downloading with `huggingface_hub`, an S3 mirror and explicit headers. Staging + validation means a bad upstream file never reaches users.
 - **Tooling surprises:** in WSL, Docker's Windows credential helper broke the ECR login mid-deploy (worked around with a temporary `DOCKER_CONFIG`); DuckDB 2.0 broke our queries (pinned below 2).
+- **The S3 mirror holds the incomplete 21 Nov export.** If Hugging Face fails next week, the fallback is that same file; validation would block it again, so the site stays safe, but the products wouldn't refresh until a complete export appears.
 - **Session credentials expire (~4 h),** so there's no continuous deployment; deploys are one manual command. CI on every PR (tests + Trivy security scan) is planned (#90).
 
 ## Outside Learner Lab, we would
