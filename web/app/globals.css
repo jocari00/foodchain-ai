@@ -473,3 +473,4 @@ html .market .spark-cell { width: auto; }
 }
 .table td .swatch { display: inline-block; vertical-align: middle; margin-right: 6px; }
 .table td:has(> .swatch) { white-space: nowrap; }
+.table td.row { flex-wrap: nowrap; }  /* QA2-27: the Copilot swatch never wraps above its ingredient */
