@@ -263,3 +263,10 @@ def test_latex_variants_seen_live_become_plain_text():
     from api.agent.agent import plain_math
     out = plain_math(r"2,35% \times \frac{7,2}{36,6} \approx 0,46% \;≈\; \mathbf{0,5\%} \quad \text{fin}")
     assert out == "2,35% × 7,2 / 36,6 ≈ 0,46% ≈ **0,5%** fin"
+
+
+def test_unlinked_bracketed_names_lose_their_brackets():
+    """QA4-10: the live answer had "| [Cocoa Creme] | Mister CHOC |" next to real links."""
+    from api.agent.agent import plain_math
+    row = "| [Crema de Cacao Avellana](/en/products/8480000225115) | [Cocoa Creme] | Mister CHOC |"
+    assert plain_math(row) == "| [Crema de Cacao Avellana](/en/products/8480000225115) | Cocoa Creme | Mister CHOC |"
