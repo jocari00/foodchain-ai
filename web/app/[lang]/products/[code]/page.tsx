@@ -205,6 +205,9 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
             <span className="fine">{t.estShare}</span>
           </div>
           <IngredientList items={product.ingredients} label={t.label} lang={lang} />
+          {/* QA-37: a label figure far from the estimate is usually a group claim or a misread, so say which we use */}
+          {product.ingredients.some((i) => i.percent_declared != null && i.percent_estimate != null
+            && Math.abs(i.percent_declared - i.percent_estimate) > 5) && <p className="fine">{t.labelGap}</p>}
         </div>
 
         <div className="panel">
