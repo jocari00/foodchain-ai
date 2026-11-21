@@ -21,7 +21,7 @@ Final version for the 24 Nov 2026 presentation. Architecture diagrams and the li
 | Monthly price refresh | **Step Functions** + Lambda, **EventBridge** schedule | Ingest → validate → publish; retries; **SNS** alert if not published |
 | Weekly product refresh | **ECS Fargate** task in its own **VPC** (public subnets, no NAT) | Reads only the Spain rows of the 7.9 GB Open Food Facts dump; staging → validate → publish |
 | Price alerts | **DynamoDB** (on-demand, TTL) + **SQS** with a **DLQ** + **SNS** | Triggered by an EventBridge rule on the price refresh's `SUCCEEDED` event |
-| Watchlist login | **Cognito** user pool, hosted login, OAuth2 code flow + PKCE, JWT | 🔨 in review (#100–#102), to deploy 21–22 Nov; see "Security" |
+| Watchlist login | **Cognito** user pool, hosted login, OAuth2 code flow + PKCE, JWT | #100–#106; see "Security" |
 | Model training | **SageMaker** training jobs (CPU) | C1 linker and C7 Ingredient BERT launchers; C7 trained for real |
 | Secrets | **Secrets Manager** | LLM keys, Cognito settings; never in code or templates |
 | Images | **ECR** | 4 images, tagged with the git commit |
@@ -40,6 +40,7 @@ Final version for the 24 Nov 2026 presentation. Architecture diagrams and the li
 | **SageMaker training job, C7** (Bosco's lab) | First try failed on library versions (fixed in #87); the retry **completed in 34 min**, top-1 28.2% vs 15.1% for the best baseline ([screenshot](figures/cloud/sagemaker-training-jobs.png)) | 20 Nov |
 | **Observability** (#94) | `AgentAnswers`, `AgentAnswerMs`, `AgentToolCalls{Tool}` metrics appear after one agent question; the saved "Agent tool usage" query returns rows. X-Ray is blocked by the lab (see limitations) | 20 Nov |
 | **AI agent through the deployed API** | Uses the new tools on AWS (e.g. "How can I make Nocilla healthier?" → search → product → `reformulate` → substitutes, answered in Spanish). Offline eval: **97% task success (29/30)**. 24 of the questions were used during development; the 6 new ones all pass | 20 Nov |
+| **Watchlist login, end to end on AWS** | ✅ Sign-up on Cognito's hosted page → e-mail code → back to the product page logged in → "Watch" saved in DynamoDB with the **token's e-mail** as subscriber. Without a token, or with a fake one, `/watchlist` answers **401** | 21 Nov |
 | Automated tests | **322 tests**, 39 of them on the infrastructure templates (checked for **no IAM**, LabRole, schedules, alarms, Cognito) | 20 Nov |
 
 **Load test, warm functions** (20 Nov 17:51):
@@ -90,7 +91,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 | Secrets Manager | ✅ | |
 | CloudWatch logs, alarms, dashboard | ✅ | Plus RED, log metric filters, Logs Insights (#94) |
 | Infrastructure as code | ✅ | CDK → CloudFormation, two accounts |
-| Cognito | 🔨 (#100–#102) | Watchlist login with OAuth2 + JWT: infra and web done, API token check in progress, deploy 21–22 Nov |
+| Cognito | ✅ (#100–#106) | Watchlist login with OAuth2 + PKCE + JWT, tested end to end on AWS (21 Nov) |
 | API Gateway | ➖ | Function URLs instead (HTTPS, no extra service) |
 
 ## Security
@@ -98,7 +99,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **Data:** S3 encrypted and TLS-only, with public access blocked; secrets only in Secrets Manager. An infra test fails if a key appears in a template.
 - **Network:** the Fargate security group is outbound-only; the website calls the API server-side.
 - **Identity, as far as the lab allows:** every service runs as the pre-created **LabRole** (we can't create roles). Where possible, access goes through resource policies (EventBridge → Lambda permission, ECR pull policy). Tests fail on any IAM resource.
-- **Users** (🔨 deploying 21–22 Nov, #100–#102): watchlist login with **Cognito**: OAuth2 authorization code + PKCE, the ID token in an httpOnly cookie, and **the API validates the JWT** (signature, issuer, audience, expiry, verified e-mail). Each user sees and deletes only their own alerts. Redirects after login are restricted to same-site paths. **Until then**, the deployed `/watchlist` has no user authentication: anyone with the API URL could list or delete a subscriber's watches.
+- **Users** (#100–#106): watchlist login with **Cognito**: OAuth2 authorization code + PKCE, the ID token in an httpOnly cookie, and **the API validates the JWT** (signature, issuer, audience, expiry, verified e-mail). Each user sees and deletes only their own alerts. Redirects after login are restricted to same-site paths.
 - **Data integrity:** both refresh pipelines write to `staging/`, validate, and only then publish (proven by the Fargate 429 on 20 Nov).
 
 ## Challenges and limitations
