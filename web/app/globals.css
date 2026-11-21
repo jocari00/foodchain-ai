@@ -1,7 +1,8 @@
-/* FoodChain AI design system: an analyst's report on how world commodity prices reach the supermarket shelf.
-   Quiet and precise: cool greys, navy ink, generous white space, tabular figures. The yellow shelf price tag is the
-   one loud element and appears at most once per page, on the figure that matters (a product's or a scenario's price
-   impact). One typeface, Archivo: slightly condensed for headings and prices, normal width for reading. */
+/* FoodChain AI design system: a trading terminal for food commodities. It follows a world commodity price down to the
+   supermarket shelf, so it borrows the language of a market terminal: a dark, dense screen, square panels with amber
+   headers, figures in a monospaced face, green and red for direction, a live price ticker. The yellow shelf price tag
+   is the one bright object, kept for the figure that matters on a page (a product's or a scenario's price impact).
+   Reading text in Archivo, figures in IBM Plex Mono. The base rules come first; the terminal layer at the end. */
 
 :root {
   --bg: #f6f7f9;
@@ -32,31 +33,6 @@
   --font: var(--font-archivo), "Archivo", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d1420;
-    --surface: #131c2b;
-    --sunken: #1a2435;
-    --rule: #243044;
-    --ink: #e7edf5;
-    --ink-2: #a9b6c8;
-    --ink-3: #7686a0;
-    --up: #ff7b6e;
-    --up-soft: #3d1f20;
-    --down: #4fc7b4;
-    --down-soft: #133430;
-    --focus: #7aa7ff;
-    --cocoa: #c98a63;
-    --coffee: #e0915f;
-    --sugar: #9fb3d1;
-    --wheat: #e2b55a;
-    --sunflower_oil: #ffd43b;
-    --shelf: #e7edf5;
-    --model: #7aa7ff;
-    --grid: #1e293a;
-  }
-  html { color-scheme: dark; }
-}
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { max-width: 100vw; overflow-x: clip; }  /* clip, not hidden: hidden would break the sticky sidebar */
@@ -304,7 +280,6 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .chat-msg { display: flex; flex-direction: column; gap: 10px; }
 .chat-user { align-self: flex-end; background: var(--ink); color: var(--bg); padding: 10px 16px; max-width: 80%;
   border-radius: var(--radius); }
-@media (prefers-color-scheme: dark) { .chat-user { color: #0d1420; } }
 .chat-assistant { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 18px 22px; }
 .chat-error { border-color: var(--up); }
 .prose { display: flex; flex-direction: column; gap: 10px; }
@@ -343,3 +318,100 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .watch-row:last-of-type { border-bottom: 0; }
 
 .note-warn { border-left-color: var(--up); color: var(--ink); }  /* the API's warnings (#113): stronger than caveats */
+
+
+/* =====================================================================================================================
+   The terminal layer: what makes FoodChain AI look like a trading terminal. Always dark, dense, square corners;
+   figures in IBM Plex Mono; amber panel headers; green/red for direction. It overrides the base rules above.
+   ===================================================================================================================== */
+:root {
+  color-scheme: dark;
+  --bg: #07090d;
+  --surface: #0d1117;
+  --sunken: #151b24;
+  --rule: #1f2733;
+  --ink: #d7dee8;
+  --ink-2: #93a0b2;
+  --ink-3: #5f6b7c;
+  --amber: #f5a623;
+  --up: #ff5c50;
+  --up-soft: #3a1513;
+  --down: #2fd18b;
+  --down-soft: #0f2e22;
+  --focus: #f5a623;
+  --cocoa: #d0915f; --coffee: #e8996a; --sugar: #8fb0e0; --wheat: #e8bb55; --sunflower_oil: #ffd43b;
+  --shelf: #d7dee8; --model: #f5a623; --grid: #18202b;
+  --radius: 0px; --radius-tag: 0px;
+  --mono: var(--font-mono), ui-monospace, monospace;
+}
+html body { font-size: 14px; background: var(--bg); }
+html .num, html .delta, html .r,
+html .tick, html .kpi-value, html .market-price,
+html .bar-value, html .big-impact, html .tag-price,
+html .chart text, html .ingredient-pct, html .alt-figures,
+html .pill, html .market td, html .table td.r {
+  font-family: var(--mono); font-variation-settings: normal; letter-spacing: 0; }
+/* type: smaller, flatter */
+html h1 { font-size: 1.25rem; font-weight: 600; font-variation-settings: "wdth" 100; letter-spacing: 0; max-width: 70ch; }
+html h2 { font-size: 0.95rem; font-weight: 600; font-variation-settings: "wdth" 100; color: var(--amber); }
+html h3, html .panel-head h3 { font-size: 0.78rem; font-weight: 600; color: var(--amber);
+  text-transform: uppercase; letter-spacing: 0.06em; }
+html .lead { font-size: 0.9rem; }
+/* layout: dense */
+html .page { gap: 12px; padding: 14px 0 32px; }
+html .content { max-width: none; padding: 0 14px; }
+html .split, html .cols, html .dash,
+html .kpis { gap: 12px; }
+html .panel { padding: 0; gap: 0; border-color: var(--rule); }
+html .panel > * { padding-left: 12px; padding-right: 12px; }
+html .panel > :last-child { padding-bottom: 12px; }
+html .panel > :not(.panel-head) { margin-top: 10px; }
+html .panel-head { padding: 7px 12px; background: var(--sunken); border-bottom: 1px solid var(--rule); }
+html .panel-head .fine, html .panel-head .small { font-family: var(--mono); font-size: 0.72rem; }
+html .table-wrap { padding: 0 !important; }
+/* shell */
+html .sidebar { width: auto; padding: 12px 8px; gap: 18px; background: var(--surface); }
+html .app { grid-template-columns: 200px minmax(0, 1fr); }
+html .brand { font-family: var(--mono); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; color: var(--amber); }
+html .navlinks a { font-size: 0.82rem; padding: 6px 8px; border-left: 2px solid transparent; }
+html .navlinks a[aria-current="page"] { background: var(--sunken); border-left-color: var(--amber); color: var(--ink); }
+html .appbar { height: 40px; padding: 0 14px; background: var(--surface); backdrop-filter: none; }
+html .appbar-search { height: 28px; flex-basis: 320px; background: var(--bg); }
+html .appbar-search input { font-family: var(--mono); font-size: 0.8rem; }
+html .tick { font-size: 0.75rem; gap: 6px; }
+html .tick b { color: var(--amber); font-weight: 500; }
+html .footer { padding: 10px 14px; font-size: 0.72rem; font-family: var(--mono); }
+/* KPIs: a quote strip */
+html .kpi { padding: 10px 12px; gap: 2px; }
+html .kpi-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+html .kpi-value { font-size: 1.45rem; font-weight: 500; }
+html .kpi-foot { font-family: var(--mono); font-size: 0.72rem; }
+/* tables: tight rows, zebra */
+html .market th, html .table th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--ink-3); padding: 6px 12px; background: transparent; }
+html .market td, html .table td { padding: 6px 12px; font-size: 0.82rem; border-bottom-color: var(--grid); }
+html .market th:first-child, html .market td:first-child { padding-left: 12px; }
+html .market th:last-child, html .market td:last-child { padding-right: 12px; }
+html .market tbody tr:nth-child(even) td, html .table tbody tr:nth-child(even) td { background: #0a0e13; }
+html .market tbody tr:hover td { background: var(--sunken); }
+html .market-price { font-size: 0.9rem; font-weight: 500; }
+html .market .spark { max-width: 180px; }
+html .sub { font-size: 0.72rem; }
+/* controls */
+html .btn { background: var(--amber); color: #07090d; font-weight: 600; padding: 7px 14px; font-size: 0.82rem; }
+html .btn:hover { background: #ffbb45; }
+html .btn-quiet { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
+html .input, html .select { background: var(--bg); padding: 7px 10px; font-size: 0.85rem; }
+html .pill { border-radius: 0; font-size: 0.68rem; padding: 1px 6px; }
+html .bar-track { height: 6px; border-radius: 0; }
+html .note { border-left-color: var(--amber); font-size: 0.82rem; }
+/* the shelf tag stays the one bright object, squared off */
+html .tag { padding: 10px 12px; }
+html .tag-price { font-size: 2rem; font-weight: 600; }
+html .big-impact { font-size: 2.6rem; font-weight: 500; }
+html .chat-user { color: #07090d; background: var(--amber); }
+html .brand-mark { border-radius: 0; }
+html .chart text { font-size: 8px; }
+html .chart .end-label { font-size: 9px; }
+html .dash .panel .chart { max-height: 300px; }
+html .market .spark { max-width: 260px; }

@@ -92,6 +92,8 @@ const en = {
     alternatives: "Alternatives", sameCategory: "Same category, similar nutrition", lessOf: (name: string) => `Less ${name}, same kind of product`,
     points: (n: string) => `−${n} points`, nothingToSwap: "Nothing to swap: this product contains none of the commodities we track.",
     nutrition: "Nutrition per 100 g", and: " and ",
+    nutrients: { "energy-kcal": "energy (kcal)", fat: "fat (g)", "saturated-fat": "saturated fat (g)", carbohydrates: "carbohydrates (g)",
+      sugars: "sugars (g)", fiber: "fibre (g)", proteins: "protein (g)", salt: "salt (g)" } as Record<string, string>,
   },
   risk: {
     headline: (country: string, year: number, pct: number) => `${country}’s ${year} cocoa harvest has a ${pct}% chance of coming in bad.`,
@@ -223,6 +225,8 @@ const es: Dictionary = {
     alternatives: "Alternativas", sameCategory: "Misma categoría, nutrición parecida", lessOf: (name) => `Menos ${name}, mismo tipo de producto`,
     points: (n) => `−${n} puntos`, nothingToSwap: "No hay nada que cambiar: este producto no contiene ninguna de las materias primas que seguimos.",
     nutrition: "Información nutricional por 100 g", and: " y ",
+    nutrients: { "energy-kcal": "energía (kcal)", fat: "grasas (g)", "saturated-fat": "grasas saturadas (g)", carbohydrates: "hidratos de carbono (g)",
+      sugars: "azúcares (g)", fiber: "fibra (g)", proteins: "proteínas (g)", salt: "sal (g)" },
   },
   risk: {
     headline: (country, year, pct) => `La cosecha de cacao de ${year} en ${country} tiene un ${pct}% de probabilidades de ser mala.`,

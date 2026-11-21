@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archivo } from "next/font/google";
+import { Archivo, IBM_Plex_Mono } from "next/font/google";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -10,8 +10,11 @@ import NavLinks from "./ui/nav-links";
 import Ticker from "./ui/ticker";
 import "../globals.css";
 
-// One family, two jobs: Archivo's width axis gives condensed, heavy shelf-tag prices and normal-width reading text.
+// Archivo for reading text and headings.
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
+// Figures in the "terminal" skin.
+const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-mono" });
+
 
 export function generateStaticParams() {
   return LOCALES.map((lang) => ({ lang }));
@@ -38,7 +41,7 @@ export default async function RootLayout(props: LayoutProps<"/[lang]">) {
     { href: "/chat", label: t.nav.ask, icon: "ask" },
   ] as const;
   return (
-    <html lang={lang} className={archivo.variable}>
+    <html lang={lang} className={`${archivo.variable} ${plexMono.variable}`}>
       <body>
         {/* App shell: a fixed sidebar with the sections, a header with global search and live world prices, the page. */}
         <div className="app">

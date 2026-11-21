@@ -220,8 +220,8 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
           <div className="nutrition">
             {Object.entries(product.nutrition_100g).map(([name, value]) => (
               <div key={name} className="stack" style={{ gap: 0 }}>
-                <span className="display num" style={{ fontSize: "1.6rem" }}>{value}</span>
-                <span className="fine">{name.replaceAll("-", " ")}{name === "energy-kcal" ? "" : " (g)"}</span>
+                <span className="display num" style={{ fontSize: "1.6rem" }}>{Number(value).toLocaleString(lang, { maximumFractionDigits: 2 })}</span>
+                <span className="fine">{t.nutrients[name] ?? `${name.replaceAll("-", " ")}${name === "energy-kcal" ? "" : " (g)"}`}</span>
               </div>
             ))}
           </div>
