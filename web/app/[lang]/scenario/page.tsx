@@ -13,8 +13,6 @@ function againstTheEnd(path: number[]): boolean {
   return path.some((v) => Math.sign(v) === -Math.sign(end) && Math.abs(v) > 0.05) || Math.abs(peak - end) > 0.5;
 }
 
-// "What if cocoa rises 40%?": the category's shelf-price path over 12 months (C5), how the model did on the
-// 2024–2026 months it never saw (backtest), and the products that contain the most of the commodity.
 const ALIASES: Record<string, string> = {
   cocoa: "cocoa", cacao: "cocoa", coffee: "coffee", cafe: "coffee", sugar: "sugar", azucar: "sugar",
   wheat: "wheat", trigo: "wheat", sunflower_oil: "sunflower_oil", "sunflower oil": "sunflower_oil",
@@ -25,6 +23,8 @@ const KNOWN = new Set(Object.values(ALIASES));
 // "up" (red) for a rise, "down" (green) for a fall, nothing for no change or a missing value (QA-27).
 const direction = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
 
+// "What if cocoa rises 40%?": the category's shelf-price path over 12 months (C5), how the model did on the
+// 2024–2026 months it never saw (backtest), and the products that contain the most of the commodity.
 export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">) {
   const lang = asLocale((await props.params).lang);
   const t = dictionary(lang).scenario;
@@ -32,7 +32,8 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
   const asked = typeof params.commodity === "string" ? params.commodity : "cocoa";
   // Spanish names and spellings people type ("azucar", "café") open the same page; anything unknown shows cocoa,
   // with a note, so the headline and the page never disagree (QA-29).
-  const commodity = ALIASES[asked.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")] ?? asked;
+  const key = asked.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const commodity = Object.hasOwn(ALIASES, key) ? ALIASES[key] : asked;
   const shockParam = typeof params.shock === "string" ? Number(params.shock) : 40;
   // The slider's range: a URL can't ask for a shock the slider can't show (QA-23).
   const shock = Number.isFinite(shockParam) ? Math.min(Math.max(Math.round(shockParam), -50), 150) : 40;
