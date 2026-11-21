@@ -143,9 +143,25 @@ def test_login_not_configured_answers_503(monkeypatch):
     auth_config.reset()
 
 
+def test_unknown_kids_refetch_the_jwks_at_most_once_a_minute(fake, monkeypatch):
+    _, fetched = fake
+    clock = [1000.0]
+    monkeypatch.setattr(auth, "_now", lambda: clock[0])
+    assert client.get("/watchlist", headers=bearer(token())).status_code == 200  # first fetch
+    for i in range(5):  # made-up kids: 401, and no new call to Cognito within the minute
+        assert client.get("/watchlist", headers=bearer(token(kid=f"fake-{i}"))).status_code == 401
+    assert len(fetched) == 1
+    clock[0] += 61
+    assert client.get("/watchlist", headers=bearer(token(kid="fake-later"))).status_code == 401
+    assert len(fetched) == 2  # one refetch after the minute
+
+
 def test_rotated_key_is_fetched_again(fake, monkeypatch):
     _, fetched = fake
+    clock = [1000.0]
+    monkeypatch.setattr(auth, "_now", lambda: clock[0])
     assert client.get("/watchlist", headers=bearer(token())).status_code == 200
+    clock[0] += 61  # Cognito rotates keys rarely; a real rotation is always more than a minute after the first fetch
     new_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(OTHER_KEY.public_key()))
     new_jwk.update({"kid": "k2", "alg": "RS256"})
     monkeypatch.setattr(auth, "fetch_jwks", lambda url: (fetched.append(url), {"keys": [new_jwk]})[1])

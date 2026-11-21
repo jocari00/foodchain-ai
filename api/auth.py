@@ -2,7 +2,7 @@
 
 The web sends `Authorization: Bearer <ID token>` (RS256 JWT from the hosted login, Jordi's #102). We accept it only if:
 - its signature matches one of the user pool's public keys (JWKS, fetched once and cached; refetched once if the
-  token names a key we don't have, e.g. after Cognito rotates its keys);
+  token names a key we don't have, e.g. after Cognito rotates its keys, at most once a minute);
 - `iss` is the pool, `aud` is our app client, `token_use` is "id", it has not expired, and `email_verified` is true.
 The caller is the token's `email` (lower case). Anything else answers 401 with `WWW-Authenticate: Bearer`.
 If the login is not configured (auth_config.get() is None, e.g. locally), the protected endpoints answer 503.
@@ -10,6 +10,7 @@ If the login is not configured (auth_config.get() is None, e.g. locally), the pr
 
 import json
 import threading
+import time
 import urllib.request
 
 import jwt
@@ -20,6 +21,9 @@ from api import auth_config
 _lock = threading.Lock()
 _keys: dict[str, object] = {}  # kid -> public key, per issuer
 _keys_issuer: str | None = None
+_last_fetch: float | None = None
+REFETCH_EVERY_S = 60  # tokens with an unknown kid can't make us call Cognito more than once a minute
+_now = time.monotonic  # tests replace this
 
 
 def fetch_jwks(url: str) -> dict:
@@ -29,12 +33,15 @@ def fetch_jwks(url: str) -> dict:
 
 
 def _key(issuer: str, kid: str | None):
-    global _keys_issuer
+    global _keys_issuer, _last_fetch
     with _lock:
         if _keys_issuer != issuer:
             _keys.clear()
-            _keys_issuer = issuer
-        if kid not in _keys:  # first call, or a rotated key: (re)fetch once
+            _keys_issuer, _last_fetch = issuer, None
+        # First call, or a kid we don't know (Cognito rotated its keys): refetch, but at most once a minute, so
+        # requests with made-up kids can't turn our API into a stream of calls to Cognito (review on #105).
+        if kid not in _keys and (_last_fetch is None or _now() - _last_fetch >= REFETCH_EVERY_S):
+            _last_fetch = _now()
             for jwk in fetch_jwks(f"{issuer}/.well-known/jwks.json").get("keys", []):
                 _keys[jwk["kid"]] = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk))
         return _keys.get(kid)
@@ -42,10 +49,10 @@ def _key(issuer: str, kid: str | None):
 
 def reset():
     """Tests: forget the cached keys."""
-    global _keys_issuer
+    global _keys_issuer, _last_fetch
     with _lock:
         _keys.clear()
-        _keys_issuer = None
+        _keys_issuer, _last_fetch = None, None
 
 
 def _unauthorized(detail: str) -> HTTPException:
