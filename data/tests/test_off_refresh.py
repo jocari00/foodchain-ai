@@ -167,3 +167,19 @@ def test_storage_connection_gets_a_huggingface_secret_only_with_a_token(monkeypa
     assert storage.connect().sql("SELECT count(*) FROM duckdb_secrets() WHERE type = 'huggingface'").fetchone()[0] == 0
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     assert storage.connect().sql("SELECT count(*) FROM duckdb_secrets() WHERE type = 'huggingface'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("message, retried", [
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 429 Too Many Requests)", True),
+    ("HTTP Error: HTTP GET error on 'https://…' (HTTP 503 Service Unavailable)", True),
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 404 Not Found)", False),
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 403 Forbidden)", False),
+])
+def test_only_429_and_5xx_are_retried(message, retried):
+    waits = []
+
+    def fail():
+        raise duckdb.HTTPException(message)
+    with pytest.raises(duckdb.HTTPException):
+        off_refresh.with_retries(fail, sleep=waits.append)
+    assert (waits == [30, 60, 120, 240]) is retried and (waits == []) is (not retried)

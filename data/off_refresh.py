@@ -39,7 +39,9 @@ OFF_URL = "https://huggingface.co/datasets/openfoodfacts/product-database/resolv
 OFF_HF = "hf://datasets/openfoodfacts/product-database/food.parquet"  # same file, authenticated with HF_TOKEN
 ATTEMPTS = 5
 FIRST_WAIT_S, MAX_WAIT_S = 30, 480
-RETRYABLE = ("429", "Too Many Requests", "HTTP Error: HTTP GET error", " 500", " 502", " 503", " 504")
+# Only transient answers are retried: 429 and 5xx. A 403/404 (wrong path, no access) fails at once instead of after
+# ~7.5 min of waiting (review on #93).
+RETRYABLE = ("HTTP 429", "Too Many Requests", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504")
 
 # Table (path under DATA_DIR, without .parquet) -> columns that must exist. The FIRST one must never be empty;
 # only true keys go first: many OFF fields are legitimately empty (no category, no nutrition, no ingredient text),
