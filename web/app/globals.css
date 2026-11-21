@@ -496,3 +496,11 @@ html .market .spark-cell { width: auto; }
   html .line-chart text { font-size: 18px; }   /* line charts only: the gauge's own SVG has a different scale */
   html .line-chart .end-label { font-size: 19px; }
 }
+/* QA4-7, phones: in the scenario's product table the shelf-price change (the number that matters) stays in view:
+   the content bar is dropped, its % stays */
+@media (max-width: 720px) {
+  .table td .bar-track { display: none; }
+  .table td .bar-row { grid-template-columns: auto; }
+  .table td:first-child { min-width: 120px; }
+  .table th, .table th.r { width: auto !important; white-space: normal; }  /* the content column's inline 34% would push the price off-screen */
+}
