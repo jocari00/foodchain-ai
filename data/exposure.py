@@ -23,6 +23,7 @@ import pandas as pd
 
 import storage
 from commodity_rules import commodity_ids, link
+from ingredient_quality import is_blob, is_junk
 from report_utils import write_section
 
 INGREDIENTS = storage.path("clean", "ingredients.parquet")
@@ -31,6 +32,49 @@ OUT = storage.path("features", "exposure.parquet")
 OUT_LINKS = storage.path("features", "ingredient_commodity.parquet")
 
 MAX_DEPTH = 6  # OFF nesting is at most 4-5 levels deep
+
+# --- Junk filter (QA-33, QA-3): rules in data/ingredient_quality.py, shared with the product page ---------------
+MAX_BLOB_SHARE = 0.30   # unsplit paragraphs above this share: composition unknown, no exposure at all
+NEGATION = r"\b(?:zero|sin|sans|free|senza|ohne)\b|\b0 ?%"   # "Cola ZERO AZÚCARES" is not 100% sugar
+
+
+def junk_or_blob(text: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """(junk, blob) flags per ingredient row (rules in data/ingredient_quality.py)."""
+    t = text.fillna("")
+    return t.map(is_junk).astype(bool), t.map(is_blob).astype(bool)
+
+
+def usable_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """Drop junk rows, and whole products whose share can't be trusted.
+
+    rows needs: code, idx, has_children, text_norm, percent_estimate, is_in_taxonomy, ingredient_id (and the columns
+    compute_exposure uses). Rules:
+    - junk rows (headings, nutrition-table text, storage/lot/allergen lines, 1–2 letter fragments) never count; a junk
+      heading with sub-ingredients just stops counting itself, its children still do;
+    - junk is known not to be food, so the shares are recomputed over the real ingredients (a bread whose list starts
+      with an OCR'd nutrition table keeps its flour, water and yeast);
+    - unsplit paragraphs ("blobs", > 8 words) are unknown content: a product where blobs exceed 30% of the leaf
+      estimates gets no exposure (its real composition is unknown); below that they are dropped too;
+    - a product left with one ingredient keeps 100% (a sugar or coffee pack), except when that ingredient is
+      chocolate, itself a mix ("chocolates" alone, KitKat), or the text negates it ("Cola ZERO AZÚCARES").
+    """
+    rows = rows.copy()
+    rows["junk"], rows["blob"] = junk_or_blob(rows["text_norm"])
+    leaves = rows[~rows["has_children"]].copy()
+    leaves["pe"] = leaves["percent_estimate"].fillna(0.0).clip(lower=0)
+    total = leaves.groupby("code")["pe"].sum()
+    bad = leaves[leaves["blob"]].groupby("code")["pe"].sum()   # junk is known non-ingredients: just removed
+    bad_share = (bad / total.where(total > 0)).reindex(total.index).fillna(0)
+    drop = set(bad_share[bad_share > MAX_BLOB_SHARE].index)
+
+    kept = rows[~rows["junk"] & ~rows["blob"] & ~rows["code"].isin(drop)]
+    kept_leaves = kept[~kept["has_children"]]
+    n_leaves = kept_leaves.groupby("code").size()
+    single = kept_leaves[kept_leaves["code"].isin(n_leaves[n_leaves == 1].index)]
+    text = single["text_norm"].fillna("").str.lower() + " " + single["ingredient_id"].fillna("").str.lower()
+    raw = ~text.str.contains("chocolat") & ~text.str.contains(NEGATION)
+    drop |= set(single.loc[~raw, "code"])
+    return kept[~kept["code"].isin(drop)].drop(columns=["junk", "blob"])
 
 
 def link_rows(rows: pd.DataFrame) -> pd.Series:
@@ -90,11 +134,15 @@ def compute_exposure(rows: pd.DataFrame) -> pd.DataFrame:
 def main():
     con = storage.connect()
     rows = con.sql(f"""
-        SELECT code, idx, parent_idx, has_children, text_norm, ingredient_id, percent_estimate, is_declared
+        SELECT code, idx, parent_idx, has_children, text_norm, ingredient_id, percent_estimate, is_declared,
+               is_in_taxonomy
         FROM '{INGREDIENTS}'
     """).df()
     rows["commodity"] = link_rows(rows)
 
+    n_all = rows["code"].nunique()
+    rows = usable_rows(rows)
+    print(f"Junk filter: {n_all - rows['code'].nunique():,} of {n_all:,} products left without a usable ingredient list")
     exposure = compute_exposure(rows)
     storage.write_parquet(exposure, OUT, con)
 
@@ -105,7 +153,7 @@ def main():
 
     # --- Report -----------------------------------------------------------------------
     con.register("exposure", exposure)
-    n_products = rows["code"].nunique()
+    n_products, n_usable = n_all, rows["code"].nunique()
     summary = con.sql("""
         SELECT commodity, count(*) AS n, median(exposure_pct) AS med, quantile_cont(exposure_pct, 0.9) AS p90,
                count(*) FILTER (exposure_pct >= 10) AS n10, avg(declared_share) AS decl
@@ -130,7 +178,8 @@ def main():
         "`data/commodity_rules.py` (rules in `commodities.yaml`); exposure = linked leaf `percent_estimate`",
         "/ product leaf total, without double counting (method in the script docstring).",
         "",
-        f"Products with an ingredient list: {n_products:,}. Ingredient rows linked to a commodity: "
+        f"Products with an ingredient list: {n_products:,}, of which {n_usable:,} have a usable one (the rest are "
+        "headings, nutrition-table OCR or unsplit paragraphs: `data/ingredient_quality.py`). Ingredient rows linked to a commodity: "
         f"{int(rows['commodity'].notna().sum()):,} of {len(rows):,}.",
         "",
         "| Commodity | Exposed products | ≥10% exposure | Median exposure | 90th pct | Share of exposure with a declared % |",

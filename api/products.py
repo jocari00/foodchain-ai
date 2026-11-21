@@ -10,6 +10,8 @@ import threading
 
 import duckdb
 
+from data.ingredient_quality import is_junk
+
 from api import config
 
 # Nutrients shown on the product page (OFF names, per 100 g).
@@ -130,6 +132,35 @@ def _ingredient(item: dict) -> dict:
     }
 
 
+def _drop_junk(items: list[dict]) -> tuple[list[dict], int]:
+    """Remove headings, nutrition-table text and storage lines (QA-33); a junk heading's sub-ingredients move up.
+    Returns (cleaned list, number of rows removed)."""
+    out, removed = [], 0
+    for item in items:
+        children, n = _drop_junk(item.get("ingredients") or [])
+        removed += n
+        if is_junk(item.get("text")):
+            out.extend(children)
+            removed += 1
+        else:
+            out.append({**item, "ingredients": children or None})
+    return out, removed
+
+
+def _rescale(items: list[dict], factor: float) -> list[dict]:
+    return [{**i, "percent_estimate": None if i.get("percent_estimate") is None else max(i["percent_estimate"], 0) * factor,
+             "ingredients": _rescale(i.get("ingredients") or [], factor) or None} for i in items]
+
+
+def clean_ingredients(items: list[dict]) -> list[dict]:
+    """The real ingredients only; when junk took a share, the estimates are rescaled to sum to 100 again."""
+    cleaned, removed = _drop_junk(items)
+    if not removed:
+        return items
+    total = sum(max(i.get("percent_estimate") or 0, 0) for i in cleaned)
+    return _rescale(cleaned, 100 / total) if total > 0 else cleaned
+
+
 def get_product(code: str) -> dict | None:
     row = _cursor().execute(
         """
@@ -154,6 +185,6 @@ def get_product(code: str) -> dict | None:
         "nutriscore": _grade(nutriscore),
         "nova_group": nova,
         "ingredients_text": ingredients_text,
-        "ingredients": [_ingredient(i) for i in json.loads(ingredients)],
+        "ingredients": [_ingredient(i) for i in clean_ingredients(json.loads(ingredients))],
         "nutrition_100g": nutrition,
     }

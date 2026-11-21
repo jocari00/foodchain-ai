@@ -1,0 +1,100 @@
+"""Junk filter (QA-33, QA-3): real examples from the products the Bug Hunt reported."""
+
+import pandas as pd
+import pytest
+
+from exposure import compute_exposure, usable_rows
+from ingredient_quality import is_blob, is_junk
+
+
+@pytest.mark.parametrize("text", [
+    "CREMA AL CACAO CON AVELLANAS Ingredientes",       # heading (Nocilla 21223181)
+    "Ingrediënten",                                    # Dutch heading (Nocilla Duo)
+    "VALOR ENERGÉTIC GRASAS",                          # nutrition table (Hacendado bread)
+    "LÍPID de las cuales",
+    "saturadas", "poliinsaturadas",
+    "Energy Grasas Lipidos Fat 822 kJ Por 5 galletas",
+    "Per 5 biscuits",
+    "Store in a cool and dry place",
+    "Best Before: 13 JUN 26 L25161",
+    "Kan sporen van andere NOTEN bevatten",
+    "puede contener trazas de soja",
+    "d",                                               # OCR fragment
+])
+def test_junk(text):
+    assert is_junk(text)
+
+
+@pytest.mark.parametrize("text", [
+    "azúcar", "Harina de trigo", "manteca de cacao", "aceite de girasol alto oleico", "grasa de palma",
+    "leche desnatada en polvo", "cacao desgrasado en polvo", "chocolate con leche", "sal", "agua",
+    "proteínas de leche", "jarabe de glucosa",
+])
+def test_real_ingredients_are_not_junk(text):
+    assert not is_junk(text) and not is_blob(text)
+
+
+def test_unsplit_paragraph_is_a_blob():
+    assert is_blob("aceite de girasolagua huevo y Ismael de huevo vinagre de halcón azúcar")
+    assert is_blob("AL CRISTA MÁXIMO SABOR PEPSI 20 25 LISBOA ZERO AÇÚCAR UEFA")
+
+
+def rows(code, items):
+    """items: (idx, parent_idx, text, commodity, percent_estimate, is_in_taxonomy, ingredient_id)."""
+    df = pd.DataFrame(items, columns=["idx", "parent_idx", "text_norm", "commodity", "percent_estimate",
+                                      "is_in_taxonomy", "ingredient_id"])
+    df["code"], df["is_declared"] = code, False
+    df["has_children"] = df["idx"].isin(df["parent_idx"].dropna())
+    df["parent_idx"] = df["parent_idx"].astype("Int64")
+    return df
+
+
+def exposure(df):
+    usable = usable_rows(df)
+    if usable.empty:          # every product filtered out (real runs always keep tens of thousands)
+        return {}
+    out = compute_exposure(usable)
+    return {(r.code, r.commodity): r.exposure_pct for r in out.itertuples()}
+
+
+def test_heading_no_longer_counts_as_cocoa():
+    # Nocilla 21223181: the heading holding "azúcar" was linked to cocoa and counted itself (54.6% cocoa, sum 118%)
+    df = rows("noc", [
+        (0, None, "crema al cacao con avellanas ingredientes", "cocoa", 39.6, False, "es:crema"),
+        (1, 0, "azúcar", "sugar", 39.6, True, "en:sugar"),
+        (2, None, "aceite de girasol", "sunflower_oil", 23.9, True, "en:sunflower-oil"),
+        (3, None, "cacao desgrasado en polvo", "cocoa", 15.0, True, "en:fat-reduced-cocoa-powder"),
+        (4, None, "aroma", None, 21.5, True, "en:flavouring"),
+    ])
+    e = exposure(df)
+    assert e[("noc", "cocoa")] == pytest.approx(15.0, abs=0.1)
+    assert e[("noc", "sugar")] == pytest.approx(39.6, abs=0.1)
+    assert sum(v for (c, _), v in e.items() if c == "noc") <= 100
+
+
+def test_nutrition_table_rows_are_removed_and_shares_recomputed():
+    # Hacendado bread 8402001000560: OCR'd nutrition rows took 87% of the estimates, wheat showed 6.9%
+    df = rows("bread", [
+        (0, None, "valor energétic grasas", None, 49.3, False, "es:x"),
+        (1, None, "lípid de las cuales", None, 24.0, False, "es:y"),
+        (2, None, "d", None, 13.9, False, "es:d"),
+        (3, None, "harina de trigo", "wheat", 6.9, True, "en:wheat-flour"),
+        (4, None, "agua", None, 3.5, True, "en:water"),
+        (5, None, "levadura", None, 1.7, True, "en:yeast"),
+        (6, None, "azúcar", "sugar", 0.9, True, "en:sugar"),
+    ])
+    assert exposure(df)[("bread", "wheat")] == pytest.approx(53.1, abs=0.5)
+
+
+def test_product_made_of_one_blob_gets_no_exposure():
+    df = rows("pepsi", [(0, None, "al crista máximo sabor pepsi 20 25 lisboa zero açúcar uefa", "sugar", 100.0, False, "en:al")])
+    assert exposure(df) == {}
+
+
+def test_single_ingredient_packs_keep_100_but_chocolate_and_negations_do_not():
+    kitkat = rows("kitkat", [(0, None, "chocolates", "cocoa", 100.0, True, "en:chocolate")])
+    sugar = rows("pack", [(0, None, "azúcar", "sugar", 100.0, True, "en:sugar")])
+    coffee = rows("cafe", [(0, None, "café molido de tueste natural", "coffee", 100.0, False, "es:cafe-molido")])
+    cola = rows("cola", [(0, None, "cola zero azúcares açúcares", "sugar", 100.0, False, "en:cola-zero")])
+    e = exposure(pd.concat([kitkat, sugar, coffee, cola], ignore_index=True))
+    assert e == {("pack", "sugar"): 100.0, ("cafe", "coffee"): 100.0}
