@@ -91,7 +91,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
             </table>
           </div>
           <p className="small muted">{t.aucNote}</p>
-          <Link className="link small" href={path(lang, "/scenario?commodity=cocoa&shock=40")}>{t.link}</Link>
+          <Link prefetch={false} className="link small" href={path(lang, "/scenario?commodity=cocoa&shock=40")}>{t.link}</Link>
         </div>
       </section>
     </main>

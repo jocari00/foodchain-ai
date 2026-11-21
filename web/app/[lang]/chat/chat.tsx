@@ -125,7 +125,7 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
       const parts = exposure.map((e) => `${Number(e.exposure_pct).toFixed(0)}% ${String(e.commodity)}`).join(", ");
       return (
         <>
-          {t.opened} <Link className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
+          {t.opened} <Link prefetch={false} className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
           {parts && `: ${parts}`}
         </>
       );
@@ -136,7 +136,7 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
       const change = result.category_price_change_pct as number | null;
       return (
         <>
-          {t.ranShock} <Link className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}&shock=${Number(args.shock_pct)}`)}>
+          {t.ranShock} <Link prefetch={false} className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}&shock=${Number(args.shock_pct)}`)}>
             {String(args.commodity)} {Number(args.shock_pct) > 0 ? "+" : ""}{Number(args.shock_pct)}%
           </Link>
           {change !== null && change !== undefined ? t.onShelf(`${change > 0 ? "+" : ""}${change.toLocaleString(lang, { maximumFractionDigits: 2 })}%`) : t.exposureOnly}

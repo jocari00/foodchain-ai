@@ -39,7 +39,7 @@ function MarketRow({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Loc
   return (
     <tr>
       <td>
-        <Link className="market-name" href={path(lang, `/scenario?commodity=${c.id}`)} aria-label={t.radar.tagAria(name)}>
+        <Link prefetch={false} className="market-name" href={path(lang, `/scenario?commodity=${c.id}`)} aria-label={t.radar.tagAria(name)}>
           <span className="swatch" style={{ background: `var(--${c.id})` }} />
           {name}
         </Link>
@@ -80,7 +80,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
 
       <section className="kpis" aria-label={t.radar.pricesTitleBare}>
         {cocoa && (
-          <Link className="kpi" href={path(lang, "/scenario?commodity=cocoa")}>
+          <Link prefetch={false} className="kpi" href={path(lang, "/scenario?commodity=cocoa")}>
             <span className="kpi-label">{t.radar.kpiCocoa}</span>
             <span className="kpi-value">{euro(cocoa.price.value, lang)}<small>{perUnit(cocoa.price.unit)}</small></span>
             <span className="kpi-foot">{delta(cocoa.price.change_12m_pct)}{t.radar.months12}</span>
@@ -93,13 +93,13 @@ export default async function Radar(props: PageProps<"/[lang]">) {
             <span className="kpi-foot">{t.radar.months12}, Eurostat</span>
           </div>
         )}
-        <Link className="kpi" href={path(lang, "/search")}>
+        <Link prefetch={false} className="kpi" href={path(lang, "/search")}>
           <span className="kpi-label">{t.radar.kpiLinks}</span>
           <span className="kpi-value">{links.toLocaleString(lang)}</span>
           <span className="kpi-foot">{t.radar.kpiLinksFoot}</span>
         </Link>
         {worstHarvest && (
-          <Link className="kpi" href={path(lang, "/risk")}>
+          <Link prefetch={false} className="kpi" href={path(lang, "/risk")}>
             <span className="kpi-label">{t.radar.kpiHarvest}</span>
             <span className={`kpi-value ${worstHarvest.bad_harvest_probability >= 0.5 ? "up" : ""}`}>{Math.round(worstHarvest.bad_harvest_probability * 100)}%</span>
             <span className="kpi-foot">{t.radar.kpiHarvestFoot(worstHarvest.name, worstHarvest.year)}</span>
@@ -138,7 +138,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
         </div>
         <div className="stack">
           {cocoa?.supply_risk && (
-            <Link className="panel" href={path(lang, "/risk")}>
+            <Link prefetch={false} className="panel" href={path(lang, "/risk")}>
               <div className="panel-head">
                 <h3>{t.radar.harvest}</h3>
                 <span className="fine">{t.radar.climateModel}</span>
@@ -160,7 +160,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
               <p className="small muted">{t.radar.harvestNote(cocoa.supply_risk[0].year)}</p>
             </Link>
           )}
-          <Link className="panel" href={path(lang, "/chat")}>
+          <Link prefetch={false} className="panel" href={path(lang, "/chat")}>
             <div className="panel-head">
               <h3>{t.radar.askTitle}</h3>
             </div>
@@ -206,7 +206,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
                 {radar.commodities.map((c) => (
                   <tr key={c.id}>
                     <td>
-                      <Link href={path(lang, `/scenario?commodity=${c.id}`)} className="row" style={{ gap: 8 }}>
+                      <Link prefetch={false} href={path(lang, `/scenario?commodity=${c.id}`)} className="row" style={{ gap: 8 }}>
                         <span className="swatch" style={{ background: `var(--${c.id})` }} />
                         {commodityName(lang, c.id, c.name)}
                       </Link>

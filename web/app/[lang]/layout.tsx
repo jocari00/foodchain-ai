@@ -46,7 +46,7 @@ export default async function RootLayout(props: LayoutProps<"/[lang]">) {
         {/* App shell: a fixed sidebar with the sections, a header with global search and live world prices, the page. */}
         <div className="app">
           <aside className="sidebar">
-            <Link href={path(lang, "/")} className="brand" aria-label={t.nav.home}>
+            <Link prefetch={false} href={path(lang, "/")} className="brand" aria-label={t.nav.home}>
               <span className="brand-mark" aria-hidden="true" />
               FoodChain AI
             </Link>

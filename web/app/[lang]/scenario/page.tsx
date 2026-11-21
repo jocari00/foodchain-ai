@@ -114,7 +114,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
                   {result.products.map((p) => (
                     <tr key={p.code}>
                       <td>
-                        <Link href={path(lang, `/products/${p.code}`)}>{p.name ?? p.code}</Link>
+                        <Link prefetch={false} href={path(lang, `/products/${p.code}`)}>{p.name ?? p.code}</Link>
                         <span className="sub">{[p.brands, p.category].filter(Boolean).join(", ")}</span>
                       </td>
                       <td>

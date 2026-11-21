@@ -14,6 +14,8 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 
 // The main navigation in the sidebar, with the current section marked (aria-current).
+// Every <Link> in the site has prefetch={false}: by default Next.js prefetches each visible link, and those bursts
+// (30 product links on a results page) hit the account's 10-concurrent-Lambda limit and came back 503 (QA-13).
 // `links` hold full paths with the language already in them, e.g. "/es/products".
 export default function NavLinks({ links, label, home }: {
   links: { href: string; label: string; icon: string }[]; label: string; home: string;
@@ -25,7 +27,7 @@ export default function NavLinks({ links, label, home }: {
   return (
     <nav className="navlinks" aria-label={label}>
       {links.map((l) => (
-        <Link key={l.href} href={l.href} aria-current={current(l.href) ? "page" : undefined}>
+        <Link prefetch={false} key={l.href} href={l.href} aria-current={current(l.href) ? "page" : undefined}>
           <svg viewBox="0 0 20 20" aria-hidden="true">{ICONS[l.icon]}</svg>
           {l.label}
         </Link>
