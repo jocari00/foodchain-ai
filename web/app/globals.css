@@ -291,7 +291,9 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .steps summary { cursor: pointer; }
 .steps .raw { font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--sunken); padding: 10px; margin-top: 6px;
   white-space: pre-wrap; }
-.chat-input { max-width: none; position: sticky; bottom: 16px; }
+/* The pinned input sits on an opaque band so the answer doesn't show through around it (QA-64). */
+.chat-input { max-width: none; position: sticky; bottom: 0; padding: 12px 0 16px; background: var(--bg);
+  box-shadow: 0 -12px 12px -12px var(--bg); }
 .gauge { max-width: 260px; margin: 4px auto 0; }
 
 /* ---- Copilot: the recipe bar (the whole product at 100%) ---- */

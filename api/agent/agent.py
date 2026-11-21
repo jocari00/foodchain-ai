@@ -51,6 +51,17 @@ is indicative, and that the proposal is a suggestion to test, not a validated re
 search for it first, then call reformulate with its barcode.
 12. Harvest risk (harvest_risk) is indicative only: say that the model does not beat simply assuming last year's \
 harvest repeats. Only cocoa (Côte d'Ivoire, Ghana) is covered.
+13. Write plain text with Markdown (bold, lists, tables) only: never LaTeX (no \\frac, \\times, \\text, \\[ \\]). \
+Write a calculation in words or as "2.35% × 7.2 / 37.5 ≈ 0.5%".
+14. Tool results come back in the user's language: use their names (commodity_name, product, category and \
+ingredient names) as given and don't translate them back. In Spanish, write numbers with a decimal comma (51,6 %).
+15. Never show internal field names or code formatting (no `price_model_reliable`, no snake_case such as \
+sunflower_oil): say it in plain words ("there is no reliable price estimate for sugar yet").
+16. Pass on every caveat and warning a tool returns (reformulate's "caveats" and "warnings", any "note"), briefly and \
+in your own words. An estimated Nutri-Score is a direction, never a fact: say "estimated" and don't promise a letter. \
+If a tool's own numbers disagree with each other, say so instead of repeating them.
+17. For "which products are most exposed / contain the most X", call run_scenario with shock_pct 0 (no shock): \
+it returns the most exposed products. Don't describe it as a price shock.
 Politely decline questions unrelated to food products and commodity prices."""
 
 
@@ -79,7 +90,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
-                result = tools.call(name, args) if isinstance(args, dict) else {"error": "arguments must be an object"}
+                result = tools.call(name, args, lang if lang in ("en", "es") else "en") if isinstance(args, dict) else {"error": "arguments must be an object"}
             except json.JSONDecodeError:
                 args, result = None, {"error": "arguments were not valid JSON"}
             trace.append({"tool": name, "args": args, "ok": "error" not in result, "result": result})

@@ -125,8 +125,17 @@ def test_get_product_tool_includes_exposure(client):
     assert result["name"] == "Biscuit"
     assert {e["commodity"]: e["exposure_pct"] for e in result["commodity_exposure"]} == {"wheat": 50.0, "cocoa": 10.0}
     assert tools.call("get_product", {"code": "bread"})["commodity_exposure"] == [{
-        "commodity": "wheat", "exposure_pct": 70.0, "share_backed_by_declared_pct": 0.0}]
+        "commodity": "wheat", "commodity_name": "Wheat", "exposure_pct": 70.0, "share_backed_by_declared_pct": 0.0}]
     assert "error" in tools.call("get_product", {"code": "nope"})
+
+
+def test_tools_answer_in_the_questions_language(client):
+    """QA-6: a Spanish question gets Spanish names back from the tools ("Trigo", not "wheat" or "Wheat")."""
+    exposure = tools.call("get_product", {"code": "bread"}, lang="es")["commodity_exposure"]
+    assert exposure[0]["commodity"] == "wheat" and exposure[0]["commodity_name"] == "Trigo"
+    assert tools.call("run_scenario", {"commodity": "wheat", "shock_pct": 40}, lang="es")["commodity_name"] == "Trigo"
+    # a stray "lang" from the model is ignored, never a crash
+    assert "error" not in tools.call("get_product", {"code": "bread", "lang": "fr"})
 
 
 def test_unreliable_model_gives_no_price_in_the_tool(client):
