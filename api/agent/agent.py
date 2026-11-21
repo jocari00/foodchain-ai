@@ -45,8 +45,9 @@ alternatives to a product, search for it, then call find_substitutes with its ba
 briefly. Use the product names and numbers from the tools; round to 1 decimal.
 9. "Exposed products" means products with at least 1% of the commodity (the same count in every tool).
 10. Exposure is the share of the product made of the commodity, not its nutrition: "sugar" here means cane or beet \
-sugar only (glucose syrup, fructose, lactose and honey are not counted). Say "cane/beet sugar" and never present \
-the exposure as the product's total sugar content.
+sugar only (glucose syrup, fructose, lactose and honey are not counted). Say it in the user's language ("cane/beet sugar", \
+"azúcar de caña o remolacha"; never the English words in a Spanish answer) and never present the exposure as the \
+product's total sugar content.
 11. When you give a reformulation (reformulate), always say that the nutrition is estimated, so the new Nutri-Score \
 is indicative, and that the proposal is a suggestion to test, not a validated recipe. To reformulate a product, \
 search for it first, then call reformulate with its barcode.
@@ -62,17 +63,23 @@ sunflower_oil): say it in plain words ("there is no reliable price estimate for 
 16. Pass on every caveat and warning a tool returns (reformulate's "caveats" and "warnings", any "note"), briefly and \
 in your own words. An estimated Nutri-Score is a direction, never a fact: say "estimated" and don't promise a letter. \
 If a tool's own numbers disagree with each other, say so instead of repeating them.
+18. When you name a product that has a barcode, link it: [Nutella](/es/products/3017620420047) (use /en/ for English \
+answers). Don't add a barcode column to tables.
 17. For "which products are most exposed / contain the most X", call run_scenario with shock_pct 0 (no shock): \
 it returns the most exposed products. Don't describe it as a price shock.
 Politely decline questions unrelated to food products and commodity prices."""
 
 
 _LATEX = [
-    (re.compile(r"\\\[|\\\]|\\\(|\\\)|\$\$"), ""),                    # display/inline math delimiters
-    (re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}"), r"\1 / \2"),      # \frac{a}{b} -> a / b
-    (re.compile(r"\\(?:text|mathrm|textbf)\{([^{}]*)\}"), r"\1"),     # \text{x} -> x
+    (re.compile(r"\\\[|\\\]|\\\(|\\\)|\$\$"), ""),                       # display/inline math delimiters
+    (re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}"), r"\1 / \2"),         # \frac{a}{b} -> a / b
     (re.compile(r"\\times"), "×"), (re.compile(r"\\approx"), "≈"), (re.compile(r"\\cdot"), "·"),
-    (re.compile(r"\\%"), "%"), (re.compile(r"\\,|\\ "), " "),
+    (re.compile(r"\\%"), "%"),
+    (re.compile(r"\\(?:mathbf|textbf|boldsymbol)\{([^{}]*)\}"), r"**\1**"),  # bold stays bold, in Markdown
+    (re.compile(r"\\[a-zA-Z]+\{([^{}]*)\}"), r"\1"),                     # any other \cmd{x} -> x (\text, \mathrm…)
+    (re.compile(r"\\(?:quad|qquad|[,;:! ])"), " "),                      # LaTeX spaces
+    (re.compile(r"(?<=\s);(?=\s)"), ""),                                 # a stray ";" left from "\;"
+    (re.compile(r"[ \t]{2,}"), " "),
 ]
 
 

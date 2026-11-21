@@ -256,3 +256,10 @@ def test_other_bad_requests_are_not_retried(monkeypatch):
     with pytest.raises(llm.LLMError):
         llm._post("groq", {})
     assert len(calls) == 1
+
+
+def test_latex_variants_seen_live_become_plain_text():
+    """QA2-6: the live model then wrote \mathbf{} and \; too."""
+    from api.agent.agent import plain_math
+    out = plain_math(r"2,35% \times \frac{7,2}{36,6} \approx 0,46% \;≈\; \mathbf{0,5\%} \quad \text{fin}")
+    assert out == "2,35% × 7,2 / 36,6 ≈ 0,46% ≈ **0,5%** fin"

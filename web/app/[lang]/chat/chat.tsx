@@ -68,14 +68,13 @@ export default function Chat({ lang, initial = "" }: { lang: Locale; initial?: s
             {m.role === "assistant" && m.reply && <Steps calls={m.reply.tool_calls} t={t} lang={lang} />}
             <div className="prose">
               {/* The agent answers in Markdown (bold numbers, tables); the user's text is shown as typed. */}
-              {m.role === "assistant" && !m.error ? <Markdown remarkPlugins={[remarkGfm]} components={{ a: (props) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{m.content}</Markdown> : m.content}
+              {m.role === "assistant" && !m.error ? <Markdown remarkPlugins={[remarkGfm]} components={{
+                a: (props) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+                table: (props) => <div className="table-wrap"><table {...props} /></div>,
+              }}>{m.content}</Markdown> : m.content}
             </div>
-            {m.reply && (
-              <p className="fine">
-                {m.reply.model}
-                {m.reply.stopped === "step_limit" && t.stepLimit}
-              </p>
-            )}
+            {/* the model id stays in the API response and the logs, not under every answer (QA2-12) */}
+            {m.reply?.stopped === "step_limit" && <p className="fine">{t.stepLimit.replace(/^, /, "")}</p>}
           </li>
         ))}
         {busy && <li ref={last} className="chat-msg chat-assistant muted">{t.thinking}</li>}
@@ -167,7 +166,11 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
     case "similar_flavor":
       return t.flavour(String(args.ingredient ?? args.name ?? ""));
     case "harvest_risk":
-      return t.harvest(commodityName(lang, String(args.commodity), String(args.commodity).replaceAll("_", " ")).toLowerCase());
+      return (
+        <Link prefetch={false} target="_blank" className="link" href={path(lang, "/risk")}>
+          {t.harvest(commodityName(lang, String(args.commodity), String(args.commodity).replaceAll("_", " ")).toLowerCase())}
+        </Link>
+      );
     case "ingredient_functions":
       return t.functions(Array.isArray(args.ingredients) ? args.ingredients.length : 0);
     case "reformulate":

@@ -446,3 +446,31 @@ html .tag::before { display: none; }
 .raw-toggle { display: inline; }
 .raw-toggle summary { display: inline; cursor: pointer; color: var(--ink-3); font-size: 0.72rem; text-decoration: underline dotted; }
 .raw-toggle[open] { display: block; }
+/* QA2-8: the count column is as narrow as its numbers; the sparkline column takes the rest */
+html .market th:last-child, html .market td:last-child { width: 1%; }
+html .market .spark-cell { width: auto; }
+/* QA2-7: tables inside Ask answers scroll sideways instead of breaking barcodes over two lines */
+.prose .table-wrap { overflow-x: auto; }
+.prose td { white-space: nowrap; }
+/* QA2-12: an opened "data" toggle keeps its label on the step's line */
+.raw-toggle[open] { display: inline; }
+.raw-toggle[open] pre { display: block; }
+/* Phones: bar labels wrap instead of cutting "Rain in the previous season" and "Rain in the season" to the same
+   "Rain in th…" (QA2-13), and the top bar stays on one row in Spanish too ("Iniciar sesión", QA2-14). */
+@media (max-width: 720px) {
+  .bar-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 48px; }
+  .bar-label { white-space: normal; overflow: visible; line-height: 1.25; }
+  html .sidebar-foot { gap: 6px; }
+  html .auth-link a, html a.auth-link { padding: 4px 8px; font-size: 0.78rem; }
+  html .lang-switch a { padding: 3px 6px; }
+}
+/* QA2-27, phones: tables keep a readable first column and scroll sideways (a fade on the right shows there's more);
+   Copilot's colour swatch stays on the ingredient's line */
+@media (max-width: 720px) {
+  .table td:first-child, .market td:first-child { min-width: 150px; }
+  .table-wrap { background: linear-gradient(to left, var(--bg), transparent 24px) right / 24px 100% no-repeat local,
+    linear-gradient(to left, rgb(0 0 0 / 0.35), transparent 24px) right / 24px 100% no-repeat scroll; }
+}
+.table td .swatch { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.table td:has(> .swatch) { white-space: nowrap; }
+.table td.row { flex-wrap: nowrap; }  /* QA2-27: the Copilot swatch never wraps above its ingredient */

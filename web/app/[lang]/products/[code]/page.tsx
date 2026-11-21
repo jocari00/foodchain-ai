@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   getProduct,
@@ -69,6 +70,14 @@ function Alternatives({ name, commodity, result, t, lang }: { name: string; comm
   );
 }
 
+// The tab says what the page is: the product's name, or "404" for an unknown barcode like the other 404 (QA2-10).
+// getProduct is fetched again by the page; Next deduplicates the identical request.
+export async function generateMetadata(props: PageProps<"/[lang]/products/[code]">): Promise<Metadata> {
+  const { code, lang } = await props.params;
+  const product = await getProduct(code, asLocale(lang));
+  return { title: product ? `${product.name ?? product.code} · FoodChain AI` : "404 · FoodChain AI" };
+}
+
 export default async function ProductPage(props: PageProps<"/[lang]/products/[code]">) {
   const { code, lang: rawLang } = await props.params;
   const lang = asLocale(rawLang);
@@ -132,7 +141,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
               {exposed.length > 1 && <span className="fine">{t.headlineWhy}</span>}
             </div>
           ) : exposed.length > 0 ? (
-            <p className="note">{t.notReliable(exposed.map((c) => c.name.toLowerCase()).join(t.and), exposed.length > 1)}</p>
+            <p className="note">{t.notReliable(new Intl.ListFormat(lang, { type: "conjunction" }).format(exposed.map((c) => c.name.toLowerCase())), exposed.length > 1)}</p>
           ) : (
             <p className="note">{t.none}</p>
           )}
