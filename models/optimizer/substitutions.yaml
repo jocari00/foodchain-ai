@@ -7,9 +7,11 @@
 # check by C8 is not part of v0), so every proposal is a suggestion to test, not a validated recipe.
 
 groups:
+  # QA-56: only sugars of the same kind and polyols. Maltodextrin, glucose syrups, fructose, dextrose, honey and invert
+  # sugar are sugars to the body, but the profile learned from OFF gives them few "sugars", so the Nutri-Score estimate
+  # rewarded swapping sugar for maltodextrin ("+9 points") although nothing got healthier.
   - role: sweetener
-    ids: [en:sugar, en:cane-sugar, en:glucose-syrup, en:glucose-fructose-syrup, en:fructose, en:dextrose, en:honey,
-          en:invert-sugar-syrup, en:erythritol, en:sorbitol, en:maltitol, en:xylitol, en:isomaltulose, en:maltodextrin]
+    ids: [en:sugar, en:cane-sugar, en:erythritol, en:sorbitol, en:maltitol, en:xylitol, en:isomaltulose]
   - role: fat
     ids: [en:palm-oil, en:palm-fat, en:vegetable-oil, en:sunflower-oil, en:rapeseed-oil, en:olive-oil, en:vegetable-fat,
           en:shea-butter, en:coconut-oil, en:butter]
