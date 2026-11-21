@@ -82,7 +82,8 @@ def main_ingredient(ingredients: str | None) -> str | None:
 
 
 def same_type(target_ingredient: str | None, target_tags: list, row) -> bool:
-    """A candidate is "the same kind of product" when it shares SAME_TYPE_TAGS category tags with the target (all of them, if\n    the target has fewer), or
+    """A candidate is "the same kind of product" when it shares SAME_TYPE_TAGS category tags with the target (all of them, if
+    the target has fewer), or
     contains the target's main ingredient. A bread filed under "sweet snacks" must not be offered chocolate or popcorn,
     and a cola must not be offered oat drinks (QA2-21)."""
     tags = list(row.categories_tags) if isinstance(row.categories_tags, (list, tuple)) or hasattr(row.categories_tags, "tolist") else []
