@@ -17,8 +17,8 @@ def ingredient(token, pct):
             "ingredients": None}
 
 
-def product(code, items, grade="d"):
-    return {"code": code, "product_name": [{"lang": "main", "text": f"Product {code}"}], "brands": "B",
+def product(code, items, grade="d", name=None):
+    return {"code": code, "product_name": [{"lang": "main", "text": name or f"Product {code}"}], "brands": "B",
             "categories_tags": ["en:biscuits"], "ingredients_text": [{"lang": "main", "text": "x"}],
             "ingredients": json.dumps([ingredient(t, p) for t, p in items]),
             "nutriments": [{"name": "energy-kcal", "100g": 450.0}, {"name": "sugars", "100g": 30.0}],
@@ -44,7 +44,9 @@ def client(tmp_path, monkeypatch):
             product("2222222", [("en:sugar", 100)]),
             product("3333333", [("en:unknown-blob", 80), ("en:sugar", 20)]),  # a garbled list: one unrecognised blob
             product("4444444", [("en:sugar", 90), ("en:salt", 10)], grade="a"),  # printed A, but only sugar and salt
-            spanish_product("5555555")]
+            spanish_product("5555555"),
+            product("7777777", [("en:wheat-flour", 40), ("en:sugar", 30), ("en:palm-oil", 20), ("en:cocoa", 8), ("en:salt", 2)],
+                    name="Salt biscuits")]
     con.register("frame", pd.DataFrame(rows))
     con.sql(f"COPY frame TO '{(tmp_path / 'clean' / 'off_spain.parquet').as_posix()}' (FORMAT parquet)")
     profile = pd.DataFrame({"token": TOKENS, **{n: [float(PROFILE[t][i]) for t in TOKENS] for i, n in enumerate(NUTRIENTS)}})
@@ -141,3 +143,17 @@ def test_without_the_tables_the_endpoint_says_503(client, tmp_path):
     (tmp_path / "features" / "ingredient_nutrients.parquet").unlink()
     copilot.reset()
     assert client.post("/copilot/reformulate", json={"code": "1111111"}).status_code == 503
+
+def test_an_ingredient_the_product_is_named_after_is_never_removed(client):  # QA2-6 (hazelnut in a hazelnut spread)
+    def salt(recipe):
+        return next((i["share_pct"] for i in recipe if i["id"] == "en:salt"), 0)
+    plain = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "nutriscore"}).json()
+    assert any(salt(r["recipe"]) == 0 for r in plain["reformulations"]), "the optimizer must drop the salt here, or this proves nothing"
+    named = client.post("/copilot/reformulate", json={"code": "7777777", "goal": "nutriscore"}).json()  # "Salt biscuits"
+    assert named["reformulations"] and all(salt(r["recipe"]) >= 1 for r in named["reformulations"])
+
+def test_defining_tokens_come_from_the_name_and_the_categories():
+    original = {"en:hazelnut": 0.1, "en:cocoa": 0.1, "en:sugar": 0.5, "en:palm-oil": 0.3}
+    spread = {"name": "Nocilla", "categories": ["en:spreads", "en:cocoa-and-hazelnuts-spreads"]}
+    assert copilot.defining_tokens(spread, original) == {"en:hazelnut", "en:cocoa"}
+    assert copilot.defining_tokens({"name": "Galletas", "categories": []}, original) == set()
