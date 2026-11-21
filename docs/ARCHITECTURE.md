@@ -10,7 +10,8 @@ Drawn from main at `1dd81a8` (20 Nov 2026). Costs and evidence: [CLOUD_REPORT.md
 1. **Serving.** A user opens the website, a Next.js app in a Lambda container with a public HTTPS function URL.
    It calls the API (FastAPI, also a Lambda container), which loads the product and exposure tables from the S3 data
    lake into memory and runs the models. The AI agent in the API calls an external LLM (Groq, Gemini as fallback);
-   the keys are read from Secrets Manager at run time. Watchlists are stored in DynamoDB.
+   the keys are read from Secrets Manager at run time. Watchlists are stored in DynamoDB, behind a **Cognito login**:
+   the user signs in on Cognito's hosted page, and the API checks the resulting JWT on every watchlist call.
 2. **Fresh prices, validated.** Each month a Step Functions workflow downloads World Bank and Eurostat prices into a
    `staging/` area, validates them, and only then publishes them to the live tables. If validation fails or a step
    crashes, the live data stays as it was and SNS sends an alert.
@@ -36,7 +37,7 @@ flowchart LR
   ext(["External: Groq / Gemini LLM,<br/>World Bank, Eurostat,<br/>Hugging Face OFF dump"])
 
   subgraph aws["AWS account · us-east-1 · every resource runs as LabRole"]
-    app["FoodChainApp<br/>website + API on Lambda,<br/>monthly ingest, alarms, dashboard"]
+    app["FoodChainApp<br/>website + API on Lambda, Cognito login,<br/>monthly ingest, alarms, dashboard"]
     data["FoodChainData<br/>S3 data lake, Glue, Athena"]
     pipe["FoodChainPipeline<br/>Step Functions validated<br/>price refresh, SNS"]
     alerts["FoodChainAlerts<br/>DynamoDB watchlist,<br/>SQS + dead-letter queue"]
@@ -58,16 +59,17 @@ flowchart LR
   shared --> app
 ```
 
-## 1. Serving path: website, API, agent
+## 1. Serving path: website, API, agent, login
 
 ```mermaid
-flowchart LR
+flowchart TB
   user(["Browser"])
 
   subgraph appstack["FoodChainApp"]
-    web["λ Web · Next.js standalone<br/>container, 1 GB, timeout 60 s<br/>function URL, no auth"]
-    api["λ Api · FastAPI + agent<br/>container, 2 GB, timeout 60 s<br/>function URL, no auth<br/>/tmp: LLM cache"]
-    alarms["CloudWatch<br/>3 error alarms, 1 per function<br/>dashboard FoodChainAI"]
+    web["λ Web · Next.js standalone<br/>container, 1 GB, timeout 60 s<br/>public function URL<br/>ID token in httpOnly cookie"]
+    api["λ Api · FastAPI + agent<br/>container, 2 GB, timeout 60 s<br/>public function URL<br/>/tmp: LLM cache"]
+    cognito["Cognito user pool foodchain-users<br/>e-mail sign-up + verification<br/>hosted login page<br/>app client: code flow + PKCE"]
+    alarms["CloudWatch<br/>error alarms + dashboard FoodChainAI<br/>agent metric filters"]
   end
 
   subgraph datastack["FoodChainData"]
@@ -78,25 +80,60 @@ flowchart LR
     ddb[("DynamoDB foodchain-watchlist<br/>key: commodity + subscriber<br/>on-demand, TTL expires_at")]
   end
 
-  secret["Secrets Manager<br/>foodchain/llm-api-keys"]
+  secret["Secrets Manager<br/>foodchain/llm-api-keys<br/>foodchain/auth-config"]
   ecr["ECR<br/>foodchain-web · foodchain-api"]
   llm(["Groq LLM<br/>Gemini fallback"])
 
   user -->|HTTPS| web
+  user -->|"sign in / sign up"| cognito
+  web -->|"code → tokens (PKCE)"| cognito
+  api -->|"public keys (JWKS)"| cognito
   web -->|"server-side calls, API_URL"| api
   api -->|"read tables + model files<br/>DuckDB httpfs"| s3
-  api -->|"read keys at run time"| secret
+  api -->|"read keys + Cognito ids"| secret
   api -->|"/agent/chat tool loop"| llm
-  api -->|"/watchlist"| ddb
+  api -->|"/watchlist, only with a valid JWT"| ddb
   ecr -.->|image pull| web
   ecr -.->|image pull| api
   alarms -.-> web
   alarms -.-> api
 ```
 
-The browser only talks to the website; the website calls the API from the server. The first request after idle
+The browser only talks to the website (and to Cognito's login page); the website calls the API from the server.
+Everything is public to read except the watchlist, which needs a login. The first request after idle
 is a cold start (10–17 s on the final deploy, loading tables into memory); warm requests take well under a second.
 The account allows at most **10 Lambda executions at once**, shared by every function above and below.
+
+### The watchlist login (Cognito, OAuth2 + JWT)
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant W as λ Web
+  participant C as Cognito hosted login
+  participant A as λ Api
+  participant D as DynamoDB
+
+  U->>W: press "Watch" (not logged in)
+  W->>U: redirect to Cognito, with state + PKCE challenge
+  U->>C: sign up or sign in (e-mail code on first sign-up)
+  C->>W: redirect to /auth/callback with a one-time code
+  W->>C: exchange code + PKCE verifier for tokens
+  C-->>W: ID token (JWT, RS256)
+  W->>U: keep the token in an httpOnly cookie
+  U->>W: watch "sugar, 10%"
+  W->>A: POST /watchlist, Authorization: Bearer ID token
+  A->>A: check signature (JWKS), issuer, audience, expiry, verified e-mail
+  A->>D: store the watch, subscriber = the token's e-mail
+  A-->>W: 200 (no or bad token → 401)
+```
+
+- **No secret in the browser:** the app client is public and uses PKCE; the browser never sees the token (httpOnly
+  cookie), and redirects after login only go to paths on this site (no open redirects).
+- **The API trusts only the token:** each user sees and deletes only their own watches. Unknown signing keys trigger
+  at most one JWKS refetch a minute. Code: `web/lib/auth.ts`, `web/app/auth/`, `api/auth.py`.
+- **No IAM needed:** e-mails come from Cognito's default sender; the Cognito ids reach the API through the secret
+  `foodchain/auth-config`, which also avoids a CloudFormation dependency cycle (web URL ↔ client ↔ API).
 
 ## 2. Data refreshes and alerts
 
@@ -274,7 +311,7 @@ and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% a
 | Stack | Resources |
 |---|---|
 | `FoodChainData` | S3 bucket (block public access, S3-managed encryption, SSL only, `raw/` expires after 90 days); Glue database `foodchain` and crawler `foodchain-tables` over `tables/`; Athena workgroup `foodchain` (results in `athena-results/`, 1 GB scan cap per query) |
-| `FoodChainApp` | Lambda `Api` (container `foodchain-api`, 2 GB, 60 s) and `Web` (container `foodchain-web`, 1 GB, 60 s), each with a public function URL; Lambda `Ingest` (container `foodchain-ingest`, 1 GB, 5 min) on EventBridge rule `MonthlyIngest`; 3 CloudWatch error alarms; dashboard `FoodChainAI` (invocations, errors, p90 duration) |
+| `FoodChainApp` | Lambda `Api` (container `foodchain-api`, 2 GB, 60 s) and `Web` (container `foodchain-web`, 1 GB, 60 s), each with a public function URL; Lambda `Ingest` (container `foodchain-ingest`, 1 GB, 5 min) on EventBridge rule `MonthlyIngest`; 3 CloudWatch error alarms; dashboard `FoodChainAI` (invocations, errors, p90 duration); Cognito user pool `foodchain-users` with hosted login domain and app client `foodchain-web` (code flow + PKCE); secret `foodchain/auth-config` |
 | `FoodChainPipeline` | Step Functions state machine `foodchain-price-refresh` (ingest → validate → choice → publish, alerts on failure, 30 min timeout); Lambda `PipelineSteps` (`foodchain-ingest` image, other handler, 1 GB, 5 min); SNS topic `Alerts`; alarm `RefreshFailed`; EventBridge rule `MonthlyRefresh` (disabled by default) |
 | `FoodChainAlerts` | DynamoDB table `foodchain-watchlist` (on-demand, TTL); SQS queue `foodchain-alerts` and dead-letter queue `foodchain-alerts-dlq` (3 receives, 14 days); Lambdas `CheckWatchlists` and `SendAlerts` (`foodchain-ingest` image, 512 MB); SNS topic `AlertTopic`; alarm `AlertsStuck`; EventBridge rule `AfterPriceRefresh` |
 | `FoodChainRefresh` | VPC with 2 public subnets and no NAT gateway; outbound-only security group; ECS cluster `foodchain`; Fargate task definition `foodchain-off-refresh` (2 vCPU, 8 GB, `foodchain-off` image); log group `/foodchain/off-refresh` (1 week); EventBridge rule `WeeklyRefresh` (disabled by default) |
