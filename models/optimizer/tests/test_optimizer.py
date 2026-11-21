@@ -122,3 +122,4 @@ def test_additives_rise_by_at_most_one_point():  # QA4: Coca-Cola got 6.5% phosp
 def test_bulk_polyol_sweeteners_are_not_capped_like_additives():  # #146 review: maltitol is E965 but used by the tens of %
     assert ga.ADDITIVE.search("en:e338") and ga.ADDITIVE.search("en:e150d") and ga.ADDITIVE.search("en:natural-flavouring")
     assert not any(ga.ADDITIVE.search(t) for t in ["en:e420", "en:e965", "en:e968", "en:e953", "en:sugar", "en:maltitol"])
+    assert ga.ADDITIVE.search("en:e951") and ga.ADDITIVE.search("en:e955") and ga.ADDITIVE.search("en:e4202")  # aspartame, sucralose: tiny amounts
