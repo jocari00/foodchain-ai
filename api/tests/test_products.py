@@ -91,8 +91,16 @@ def test_junk_ingredients_are_hidden_and_shares_rescaled():
 
 
 def test_clean_lists_keep_their_shares():
-    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 51.2, "ingredients": None}]
+    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 60.0, "ingredients": None},
+             {"id": "en:water", "text": "agua", "percent_estimate": 40.0, "ingredients": None}]
     assert products.clean_ingredients(items) == items
+
+
+def test_shares_are_normalised_to_the_leaf_total():
+    """QA2-16: OFF's leaves can sum to 99.4%; the page shows the same normalised share as the commodity bars."""
+    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 51.2, "ingredients": None},
+             {"id": "en:palm-oil", "text": "aceite de palma", "percent_estimate": 48.2, "ingredients": None}]
+    assert round(products.clean_ingredients(items)[0]["percent_estimate"], 1) == 51.5
 
 
 def test_label_prefix_and_parser_leftovers_are_cleaned():
@@ -107,3 +115,11 @@ def test_label_prefix_and_parser_leftovers_are_cleaned():
     cleaned = products.clean_ingredients(items)
     assert [i["text"] for i in cleaned] == ["Azúcar", "leche desnatada en polvo"]
     assert cleaned[1]["ingredients"] is None
+
+
+def test_ingredient_listed_twice_shows_once():
+    """QA2-22: Coca-Cola plus Coffee listed E338/E952/… twice (a second language copy of the list)."""
+    items = [{"id": "en:e338", "text": "E338", "percent_estimate": 1.0, "ingredients": None},
+             {"id": "en:water", "text": "agua", "percent_estimate": 98.0, "ingredients": None},
+             {"id": "en:e338", "text": "E338", "percent_estimate": 1.0, "ingredients": None}]
+    assert [i["text"] for i in products.clean_ingredients(items)] == ["E338", "agua"]

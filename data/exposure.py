@@ -25,7 +25,7 @@ import pandas as pd
 
 import storage
 from commodity_rules import commodity_ids, link
-from ingredient_quality import is_blob, is_junk
+from ingredient_quality import is_blob, is_junk, is_qualifier, strip_leading_heading
 from report_utils import write_section
 
 INGREDIENTS = storage.path("clean", "ingredients.parquet")
@@ -58,6 +58,8 @@ PURE_NAME = {
     "sunflower_oil": r"aceite.*girasol|sunflower oil|huile de tournesol",
 }
 FULL = 99.9
+MAX_ROWS = 150          # more parsed rows than this = the whole pack text in many languages (QA2-19): unknown
+MAX_JUNK_SHARE = 0.40   # junk took this much of OFF's estimates: the rest are distorted too, hide (QA2-19)
 NEGATION = r"\b(?:zero|sin|sans|free|senza|ohne)\b|\b0 ?%"   # "Cola ZERO AZÚCARES" is not 100% sugar
 
 
@@ -93,21 +95,44 @@ def usable_rows(rows: pd.DataFrame) -> pd.DataFrame:
     compute_exposure uses). Rules:
     - junk rows (headings, nutrition-table text, storage/lot/allergen lines, 1–2 letter fragments) never count; a junk
       heading with sub-ingredients just stops counting itself, its children still do;
-    - junk is known not to be food, so the shares are recomputed over the real ingredients (a bread whose list starts
-      with an OCR'd nutrition table keeps its flour, water and yeast);
+    - junk is known not to be food, so the shares are recomputed over the real ingredients; but when junk took more
+      than 40% of OFF's estimates, the remaining estimates are distorted too (they were computed with the junk in the
+      list), so the product gets no exposure rather than a false one (QA2-19: a 72% dark chocolate read as 28% cocoa);
     - unsplit paragraphs ("blobs", > 8 words) are unknown content: a product where blobs exceed 30% of the leaf
       estimates gets no exposure (its real composition is unknown); below that they are dropped too;
     - a product left with one ingredient keeps 100% (a sugar or coffee pack), except when that ingredient is
       chocolate, itself a mix ("chocolates" alone, KitKat), or the text negates it ("Cola ZERO AZÚCARES").
     """
     rows = rows.copy()
+    # "INGREDIENTES Harina de trigo": keep the ingredient, re-link it (QA2-20)
+    stripped = rows["text_norm"].map(strip_leading_heading)
+    changed = stripped.ne(rows["text_norm"]) & stripped.notna()
+    if changed.any():
+        rows.loc[changed, "text_norm"] = stripped[changed]
+        rows.loc[changed, "commodity"] = [link(t, i) for t, i in zip(rows.loc[changed, "text_norm"], rows.loc[changed, "ingredient_id"])]
+    # "harina de trigo" + "integral 30%": the qualifier's share goes back to the ingredient before it (QA2-20)
+    qual = rows["text_norm"].map(is_qualifier) & ~rows["has_children"]
+    if qual.any():
+        rows = rows.sort_values(["code", "idx"]).reset_index(drop=True)
+        qual = rows["text_norm"].map(is_qualifier) & ~rows["has_children"]
+        prev = rows.groupby("code")["idx"].shift(1)
+        for i in rows.index[qual]:
+            j = i - 1
+            if j >= 0 and rows.at[j, "code"] == rows.at[i, "code"] and not rows.at[j, "has_children"]:
+                rows.at[j, "percent_estimate"] = (rows.at[j, "percent_estimate"] or 0) + (rows.at[i, "percent_estimate"] or 0)
+        rows = rows[~qual]
     rows["junk"], rows["blob"] = junk_or_blob(rows["text_norm"])
     leaves = rows[~rows["has_children"]].copy()
     leaves["pe"] = leaves["percent_estimate"].fillna(0.0).clip(lower=0)
     total = leaves.groupby("code")["pe"].sum()
     bad = leaves[leaves["blob"]].groupby("code")["pe"].sum()   # junk is known non-ingredients: just removed
+    junk_pe = leaves[leaves["junk"]].groupby("code")["pe"].sum()
+    junk_share = (junk_pe / total.where(total > 0)).reindex(total.index).fillna(0)
     bad_share = (bad / total.where(total > 0)).reindex(total.index).fillna(0)
     drop = set(bad_share[bad_share > MAX_BLOB_SHARE].index)
+    drop |= set(junk_share[junk_share > MAX_JUNK_SHARE].index)
+    n_rows = rows.groupby("code").size()
+    drop |= set(n_rows[n_rows > MAX_ROWS].index)
 
     kept = rows[~rows["junk"] & ~rows["blob"] & ~rows["code"].isin(drop)]
     kept_leaves = kept[~kept["has_children"]]
@@ -167,7 +192,7 @@ def compute_exposure(rows: pd.DataFrame) -> pd.DataFrame:
     out = out[(out["leaf_total"] > 0) & (out["share"] > 0)]
     out["exposure_pct"] = (100 * out["share"] / out["leaf_total"]).clip(upper=100).round(3)
     out["declared_share"] = (out["declared"] / out["share"]).clip(upper=1).round(3)
-    out = out[out["exposure_pct"] > 0]  # drop shares that round to 0.000%
+    out = out[out["exposure_pct"] >= 0.05]  # drop shares that would show as "0.0%" (QA2-22: "+0.0%, 0% coffee")
     return out[["code", "commodity", "exposure_pct", "declared_share", "n_ingredients"]].sort_values(
         ["commodity", "exposure_pct"], ascending=[True, False], ignore_index=True
     )

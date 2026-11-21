@@ -82,7 +82,7 @@ commodities:
     match:
       text: ['az[uú]c[ae]r', 'sucre', 'sugar', 'zucker', 'zucchero', 'a[cç][uú]car', 'panela']
       id: ['sugar', 'azucar', 'sucre']
-      exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
+      exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'colou?r', 'caramel color', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
     prices:
       world_bank: ["Sugar, EU", "Sugar, world"]   # $/kg. EU sugar is the relevant market for Spain; world as a feature.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", label_es: "Azúcar de caña y de remolacha", quality: good, off_category: "en:sugars"}
