@@ -22,13 +22,16 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
+from stacks.keep_warm import KeepWarm
+
 API_REPO, WEB_REPO, INGEST_REPO = "foodchain-api", "foodchain-web", "foodchain-ingest"
 AUTH_CONFIG_SECRET = "foodchain/auth-config"  # Cognito ids for the watchlist login, written below (#100)
 LLM_SECRET_NAME = "foodchain/llm-api-keys"  # created once by hand (infra/README.md), never in code
 
 
 class AppStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, bucket: s3.IBucket, image_tag: str, **kwargs):
+    def __init__(self, scope: Construct, construct_id: str, *, bucket: s3.IBucket, image_tag: str,
+                 keep_warm: bool = False, **kwargs):
         super().__init__(scope, construct_id, **kwargs)
         lab_role = iam.Role.from_role_name(self, "LabRole", "LabRole", mutable=False)
 
@@ -194,6 +197,10 @@ class AppStack(Stack):
             ], right=[cloudwatch.Metric(namespace=ns, metric_name="AgentAnswerMs", statistic="p95", period=five_min,
                                         label="Agent answer p95 (ms)")]),
         )
+
+        # Optional (#108): ping the web and API every 5 min so the demo never shows a cold start. -c keep_warm=on
+        KeepWarm(self, "KeepWarm", role=lab_role, enabled=keep_warm,
+                 urls={"ApiHealth": f"{api_url.url}health", "WebHome": f"{web_url.url}en"})
 
         CfnOutput(self, "ApiUrl", value=api_url.url)
         CfnOutput(self, "WebUrl", value=web_url.url, description="Open this in a browser")

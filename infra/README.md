@@ -118,6 +118,18 @@ The API needs `WATCHLIST_TABLE=foodchain-watchlist` in its environment for `/wat
   the verification code can land in spam.
 - The ID token lasts 1 hour, with no refresh: after that the site asks you to log in again.
 
+## Demo day: keep it warm (#108)
+
+Cold starts take 10–17 s per page (the API loads its tables into memory). Before a presentation, turn on the
+keep-warm pings (an EventBridge rule every 5 min calling the web `/en` and the API `/health` through API
+destinations; no extra Lambda, LabRole, about a cent a day), and **turn them off afterwards**:
+
+```bash
+cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> -c keep_warm=on >/dev/null
+aws cloudformation deploy --stack-name FoodChainApp --template-file cdk.out/FoodChainApp.template.json
+# after the presentation: the same without -c keep_warm=on (the rule goes back to DISABLED)
+```
+
 ## Tear down (after a demo, or if credit runs low)
 
 ```bash

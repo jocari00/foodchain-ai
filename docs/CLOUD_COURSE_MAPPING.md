@@ -61,7 +61,7 @@ closed before 24 Nov (issue on board #60).
 | **DynamoDB** | `foodchain-watchlist`, on-demand billing, TTL (#70) |
 | **Lambda** (and its limits) | API, web, ingestion, pipeline steps, alerts: 6 container functions. Limits respected: 15 min (the long job moved to Fargate), 10 concurrent (Learner Lab) |
 | **Step Functions** | Validated price refresh: ingest → validate → choice → publish, retries, catch → SNS (#62). Ran 20 Nov: 22 s |
-| **EventBridge** | Monthly schedules (ingestion, refresh), weekly product refresh, and the rule on the state machine's `SUCCEEDED` event that triggers the watchlist check |
+| **EventBridge** | Monthly schedules (ingestion, refresh), weekly product refresh, the rule on the state machine's `SUCCEEDED` event that triggers the watchlist check, and **API destinations** that ping the website and API every 5 min to keep the demo warm (opt-in, #108) |
 | **SQS** | `foodchain-alerts` queue + **DLQ** after 3 failed receives, alarm on the DLQ (#70) |
 | **SNS** | Alert topics: refresh not published, alerts stuck in the DLQ |
 | **API Gateway** | ➖ Lambda function URLs instead (HTTPS, no extra service); its auth features would need Cognito (see 04) |
@@ -88,6 +88,7 @@ closed before 24 Nov (issue on board #60).
 - **Golden signals / RED** (rate, errors, duration) and **USE (saturation):** the `FoodChainAI` dashboard shows request rate, error %, **p95** duration, throttles, and **account concurrency against the Learner Lab limit of 10** (#94).
 - **Logs → metrics:** the agent writes one JSON line per tool call, answer and LLM failure (no user text). **Metric filters** turn them into `AgentToolCalls` (per tool), `AgentAnswers`, `AgentAnswerMs` and `LlmErrors`, with an alarm. There are **4 saved Logs Insights queries**. Verified in the lab on 20 Nov: the metrics appear after one agent question, and the "Agent tool usage" query returns rows.
 - **Tracing:** **X-Ray** active tracing is enabled on the API Lambda in code, but **Learner Lab blocks X-Ray**: even the console role gets `AccessDenied` on `xray:GetTraceSummaries`, so no traces can be recorded or read. This is documented as a lab limitation (like Bedrock). Logs Insights over `@duration` / `@initDuration` covers request timing and cold starts instead.
+- **Synthetic monitoring (keep-warm):** an opt-in EventBridge rule calls the website (`/en`) and the API (`/health`) every 5 minutes through **API destinations**, so presentation-day visitors never hit a 10–17 s cold start, and each ping doubles as a synthetic availability check (#108; `-c keep_warm=on`, off by default).
 - **CloudTrail:** the lab account's trail records management events. We query our own data with **Athena**, the same pattern as the session's CloudTrail + Athena example.
 
 ### 15 Infrastructure as code
