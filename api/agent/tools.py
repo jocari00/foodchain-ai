@@ -6,7 +6,7 @@ Each tool returns a small JSON-able dict (the LLM pays for every token it reads)
 
 from fastapi import HTTPException
 
-from api import copilot, flavor, functions, products, radar, scenario
+from api import copilot, flavor, functions, i18n, products, radar, scenario
 from models.substitutes import finder
 
 MAX_PRODUCTS = 10  # rows any tool returns to the LLM
@@ -166,17 +166,19 @@ TOOLS = [
 ]
 
 
-def search_products(query: str, limit: int = 5) -> dict:
+def search_products(query: str, limit: int = 5, lang: i18n.Lang = "en") -> dict:
     if len(query.strip()) < 2:
         return {"error": "query must have at least 2 characters"}
-    results = products.search_products(query.strip(), _clamp(limit, 1, MAX_PRODUCTS))
+    results = i18n.search_response({"results": products.search_products(query.strip(), _clamp(limit, 1, MAX_PRODUCTS))},
+                                   lang)["results"]
     return {"query": query, "results": results, "note": None if results else "No product matches this text."}
 
 
-def get_product(code: str) -> dict:
+def get_product(code: str, lang: i18n.Lang = "en") -> dict:
     product = products.get_product(str(code))
     if product is None:
         return {"error": f"No product with barcode {code}"}
+    product = i18n.product_response(product, lang)
     exposure = products.cursor().execute(
         "SELECT commodity, round(exposure_pct, 1)::DOUBLE, round(declared_share, 2)::DOUBLE "
         "FROM exposure WHERE code = $code ORDER BY exposure_pct DESC",
@@ -191,26 +193,29 @@ def get_product(code: str) -> dict:
         "nutriscore": product["nutriscore"],
         "ingredients_text": text[:MAX_TEXT] + ("…" if len(text) > MAX_TEXT else ""),
         "commodity_exposure": [
-            {"commodity": c, "exposure_pct": pct, "share_backed_by_declared_pct": share}
+            {"commodity": c, "commodity_name": i18n.commodity_name(c, lang), "exposure_pct": pct,
+             "share_backed_by_declared_pct": share}
             for c, pct, share in exposure
         ],
         "note": None if exposure else "None of the five commodities in scope was found in its ingredients.",
     }
 
 
-def list_commodities() -> dict:
+def list_commodities(lang: i18n.Lang = "en") -> dict:
     return {"commodities": scenario.list_commodities()}
 
 
-def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, limit: int = 5) -> dict:
+def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, limit: int = 5,
+                 lang: i18n.Lang = "en") -> dict:
     if not -90 <= float(shock_pct) <= 500:
         return {"error": "shock_pct must be between -90 and 500"}
-    result = scenario.run_scenario(
+    result = i18n.scenario_response(scenario.run_scenario(
         commodity, float(shock_pct), _clamp(horizon_months, 0, 24), _clamp(limit, 1, MAX_PRODUCTS)
-    )
+    ), lang)
     category = result["category"]
     return {
         "commodity": result["commodity"],
+        "commodity_name": result["name"],
         "shock_pct": result["shock_pct"],
         "horizon_months": result["horizon_months"],
         "retail_category": category["label"],
@@ -226,15 +231,17 @@ def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, lim
     }
 
 
-def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
+def find_substitutes(code: str, commodity: str, limit: int = 5, lang: i18n.Lang = "en") -> dict:
     if commodity not in scenario.taxonomy():
         raise scenario.UnknownCommodity(commodity)
     result = finder.find(products.cursor(), str(code), commodity, _clamp(limit, 1, MAX_PRODUCTS))
     if result is None:
         return {"error": f"No product with barcode {code}"}
+    result = i18n.substitutes_response({**result, "commodity": commodity}, lang)
     return {
         "code": result["code"],
         "commodity": commodity,
+        "commodity_name": i18n.commodity_name(commodity, lang),
         "product_exposure_pct": result["exposure_pct"],
         "category": result["category"],
         "substitutes": [
@@ -245,14 +252,14 @@ def find_substitutes(code: str, commodity: str, limit: int = 5) -> dict:
     }
 
 
-def harvest_risk(commodity: str) -> dict:
+def harvest_risk(commodity: str, lang: i18n.Lang = "en") -> dict:
     if commodity not in scenario.taxonomy():
         raise scenario.UnknownCommodity(commodity)
     data = radar.risk()
     if data.get("model") is None:
         return {"error": "The harvest-risk model (C4) is not available on the server right now."}
     countries = [
-        {"id": c["iso3"], "country": c["name"], "harvest_year": c["year"],
+        {"id": c["iso3"], "country": i18n.country_name(c["name"], lang), "harvest_year": c["year"],
          "bad_harvest_probability_pct": round(100 * c["bad_harvest_probability"], 1),
          "world_share_pct": c.get("world_share_pct")}
         for c in data["countries"] if c["commodity"] == commodity
@@ -265,7 +272,7 @@ def harvest_risk(commodity: str) -> dict:
                     "(persistence baseline), and there are few bad years to learn from."}
 
 
-def ingredient_functions(ingredients: list[str]) -> dict:
+def ingredient_functions(ingredients: list[str], lang: i18n.Lang = "en") -> dict:
     texts = [str(t) for t in ingredients if str(t).strip()][:20]
     if not texts:
         return {"error": "give at least one ingredient text"}
@@ -273,10 +280,10 @@ def ingredient_functions(ingredients: list[str]) -> dict:
             "note": "C6 v0 (modest accuracy): 'rules' answers come from keywords, 'table' from the trained classifier."}
 
 
-def reformulate(code: str, goal: str = "both", commodity: str | None = None) -> dict:
+def reformulate(code: str, goal: str = "both", commodity: str | None = None, lang: i18n.Lang = "en") -> dict:
     try:
-        result = copilot._reformulate(copilot.ReformulateRequest(code=str(code), goal=goal, commodity=commodity,
-                                                                 max_results=2))
+        result = copilot.reformulate(copilot.ReformulateRequest(code=str(code), goal=goal, commodity=commodity,
+                                                                max_results=2), lang)
     except HTTPException as e:
         return {"error": str(e.detail)}
     original = result["original"]
@@ -291,11 +298,12 @@ def reformulate(code: str, goal: str = "both", commodity: str | None = None) -> 
             for r in result["reformulations"]
         ],
         "caveats": result["caveats"],
+        "warnings": [w["text"] for w in result.get("warnings") or []],
         "note": result["note"],
     }
 
 
-def similar_flavor(ingredient: str, limit: int = 5) -> dict:
+def similar_flavor(ingredient: str, limit: int = 5, lang: i18n.Lang = "en") -> dict:
     try:
         result = flavor.space().similar(str(ingredient), _clamp(limit, 1, MAX_PRODUCTS))
     except flavor.DataNotAvailable as e:
@@ -316,12 +324,13 @@ FUNCTIONS = {
 }
 
 
-def call(name: str, args: dict) -> dict:
-    """Run one tool. Never raises: problems come back as {"error": ...} for the agent to explain."""
+def call(name: str, args: dict, lang: i18n.Lang = "en") -> dict:
+    """Run one tool. Never raises: problems come back as {"error": ...} for the agent to explain.
+    `lang` is the question's language: names, categories and generated sentences come back in it (QA-6)."""
     if name not in FUNCTIONS:
         return {"error": f"Unknown tool {name!r}. Available: {sorted(FUNCTIONS)}"}
     try:
-        return FUNCTIONS[name](**args)
+        return FUNCTIONS[name](**{k: v for k, v in args.items() if k != "lang"}, lang=lang)
     except scenario.UnknownCommodity:
         return {"error": f"Commodity {args.get('commodity')!r} is not in scope. "
                          "In scope: cocoa, coffee, sugar, wheat, sunflower_oil."}

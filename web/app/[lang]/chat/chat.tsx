@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AgentReply, AgentToolCall, ChatTurn } from "@/lib/api";
-import { dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
+import { commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
 type T = Dictionary["chat"];
 
@@ -18,6 +18,9 @@ export default function Chat({ lang }: { lang: Locale }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const last = useRef<HTMLLIElement>(null);
+  // Bring each new message (and the "thinking" line) into view, so a long answer doesn't land below the fold (QA-64).
+  useEffect(() => { last.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [messages.length, busy]);
 
   async function send(text: string) {
     const question = text.trim();
@@ -60,11 +63,12 @@ export default function Chat({ lang }: { lang: Locale }) {
 
       <ol className="chat-log" aria-live="polite">
         {messages.map((m, i) => (
-          <li key={i} className={`chat-msg chat-${m.role}${m.error ? " chat-error" : ""}`}>
+          <li key={i} ref={i === messages.length - 1 && !busy ? last : undefined}
+              className={`chat-msg chat-${m.role}${m.error ? " chat-error" : ""}`}>
             {m.role === "assistant" && m.reply && <Steps calls={m.reply.tool_calls} t={t} lang={lang} />}
             <div className="prose">
               {/* The agent answers in Markdown (bold numbers, tables); the user's text is shown as typed. */}
-              {m.role === "assistant" && !m.error ? <Markdown remarkPlugins={[remarkGfm]}>{m.content}</Markdown> : m.content}
+              {m.role === "assistant" && !m.error ? <Markdown remarkPlugins={[remarkGfm]} components={{ a: (props) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{m.content}</Markdown> : m.content}
             </div>
             {m.reply && (
               <p className="fine">
@@ -74,7 +78,7 @@ export default function Chat({ lang }: { lang: Locale }) {
             )}
           </li>
         ))}
-        {busy && <li className="chat-msg chat-assistant muted">{t.thinking}</li>}
+        {busy && <li ref={last} className="chat-msg chat-assistant muted">{t.thinking}</li>}
       </ol>
 
       <form className="searchbar chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
@@ -122,7 +126,7 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
     }
     case "get_product": {
       const exposure = Array.isArray(result.commodity_exposure) ? (result.commodity_exposure as Json[]) : [];
-      const parts = exposure.map((e) => `${Number(e.exposure_pct).toFixed(0)}% ${String(e.commodity)}`).join(", ");
+      const parts = exposure.map((e) => `${Number(e.exposure_pct).toFixed(0)}% ${commodityName(lang, String(e.commodity), String(e.commodity).replaceAll("_", " ")).toLowerCase()}`).join(", ");
       return (
         <>
           {t.opened} <Link prefetch={false} className="link" href={path(lang, `/products/${String(result.code ?? args.code)}`)}>{String(result.name ?? args.code)}</Link>
@@ -134,10 +138,20 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
       return t.listed;
     case "run_scenario": {
       const change = result.category_price_change_pct as number | null;
+      const shock = Number(args.shock_pct);
+      const name = commodityName(lang, String(args.commodity), String(args.commodity).replaceAll("_", " "));
+      if (shock === 0) {
+        // No shock: the agent used the scenario tool only to list the most exposed products.
+        return (
+          <>
+            {t.mostExposed} <Link prefetch={false} target="_blank" className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}`)}>{name.toLowerCase()}</Link>
+          </>
+        );
+      }
       return (
         <>
-          {t.ranShock} <Link prefetch={false} className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}&shock=${Number(args.shock_pct)}`)}>
-            {String(args.commodity)} {Number(args.shock_pct) > 0 ? "+" : ""}{Number(args.shock_pct)}%
+          {t.ranShock} <Link prefetch={false} target="_blank" className="link" href={path(lang, `/scenario?commodity=${String(args.commodity)}&shock=${shock}`)}>
+            {name.toLowerCase()} {shock > 0 ? "+" : ""}{shock.toLocaleString(lang)}%
           </Link>
           {change !== null && change !== undefined ? t.onShelf(`${change > 0 ? "+" : ""}${change.toLocaleString(lang, { maximumFractionDigits: 2 })}%`) : t.exposureOnly}
         </>
@@ -145,10 +159,20 @@ function describe(call: AgentToolCall, t: T, lang: Locale): React.ReactNode {
     }
     case "find_substitutes": {
       const n = Array.isArray(result.substitutes) ? result.substitutes.length : 0;
-      return t.alternatives(String(args.commodity), n);
+      return t.alternatives(commodityName(lang, String(args.commodity), String(args.commodity).replaceAll("_", " ")).toLowerCase(), n);
     }
     case "similar_flavor":
       return t.flavour(String(args.ingredient ?? args.name ?? ""));
+    case "harvest_risk":
+      return t.harvest(commodityName(lang, String(args.commodity), String(args.commodity).replaceAll("_", " ")).toLowerCase());
+    case "ingredient_functions":
+      return t.functions(Array.isArray(args.ingredients) ? args.ingredients.length : 0);
+    case "reformulate":
+      return (
+        <>
+          {t.reformulated} <Link prefetch={false} target="_blank" className="link" href={path(lang, `/copilot?code=${String(args.code)}`)}>{String(result.product ?? args.code)}</Link>
+        </>
+      );
     default:
       return call.tool;
   }
