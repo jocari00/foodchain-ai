@@ -10,6 +10,7 @@ best valid one, so the comparison isolates what the GA's selection adds.
 """
 
 import random
+import re
 from dataclasses import dataclass, field
 
 from models.optimizer import recipe as R
@@ -54,11 +55,18 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
             "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values()) - (not kept)}
 
 
+ADDITIVE = re.compile(r"^en:e\d|flavouring|aroma|emulsifier|stabiliser|thickener|gelling|humectant|raising-agent|"
+                      r"colour|preservative|antioxidant|acidity-regulator|^en:acid$")  # E-numbers, flavourings, additive classes
+ADDITIVE_MAX_RISE = 0.01  # they may rise by at most 1 point (QA4: Coca-Cola got 6.5% phosphoric acid in place of sugar)
+
+
 def repair(recipe: dict[str, float], p: Problem) -> dict[str, float]:
     clipped = {}
     for token, share in recipe.items():
         if token in p.original:
             share = min(max(share, p.original[token] - p.max_shift), p.original[token] + p.max_shift)
+        if ADDITIVE.search(token):
+            share = min(share, p.original.get(token, 0.0) + ADDITIVE_MAX_RISE)
         clipped[token] = max(share, 0.0)
     return R.normalize(clipped)
 
@@ -97,7 +105,7 @@ def mutate(recipe: dict[str, float], p: Problem, rng: random.Random) -> dict[str
 
 def crossover(a: dict[str, float], b: dict[str, float], p: Problem, rng: random.Random) -> dict[str, float]:
     w = rng.random()
-    return repair({t: w * a.get(t, 0.0) + (1 - w) * b.get(t, 0.0) for t in set(a) | set(b)}, p)
+    return repair({t: w * a.get(t, 0.0) + (1 - w) * b.get(t, 0.0) for t in sorted(set(a) | set(b))}, p)  # sorted: same result in every process (QA4)
 
 
 def best_of(scored: list[tuple[float, dict]], k: int) -> list[dict]:
