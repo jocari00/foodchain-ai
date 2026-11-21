@@ -17,12 +17,12 @@ def ingredient(token, pct):
             "ingredients": None}
 
 
-def product(code, items):
+def product(code, items, grade="d"):
     return {"code": code, "product_name": [{"lang": "main", "text": f"Product {code}"}], "brands": "B",
             "categories_tags": ["en:biscuits"], "ingredients_text": [{"lang": "main", "text": "x"}],
             "ingredients": json.dumps([ingredient(t, p) for t, p in items]),
             "nutriments": [{"name": "energy-kcal", "100g": 450.0}, {"name": "sugars", "100g": 30.0}],
-            "nutriscore_grade": "d", "nova_group": 4}
+            "nutriscore_grade": grade, "nova_group": 4}
 
 
 @pytest.fixture()
@@ -31,7 +31,9 @@ def client(tmp_path, monkeypatch):
     (tmp_path / "features").mkdir()
     con = duckdb.connect()
     rows = [product("1111111", [("en:wheat-flour", 40), ("en:sugar", 30), ("en:palm-oil", 20), ("en:cocoa", 8), ("en:salt", 2)]),
-            product("2222222", [("en:sugar", 100)])]
+            product("2222222", [("en:sugar", 100)]),
+            product("3333333", [("en:unknown-blob", 80), ("en:sugar", 20)]),  # a garbled list: one unrecognised blob
+            product("4444444", [("en:sugar", 90), ("en:salt", 10)], grade="a")]  # printed A, but only sugar and salt
     con.register("frame", pd.DataFrame(rows))
     con.sql(f"COPY frame TO '{(tmp_path / 'clean' / 'off_spain.parquet').as_posix()}' (FORMAT parquet)")
     profile = pd.DataFrame({"token": TOKENS, **{n: [float(PROFILE[t][i]) for t in TOKENS] for i, n in enumerate(NUTRIENTS)}})
@@ -77,6 +79,30 @@ def test_errors(client, tmp_path):
     assert client.post("/copilot/reformulate", json={"code": "2222222"}).status_code == 422  # one ingredient only
     assert client.post("/copilot/reformulate", json={"code": "1111111", "goal": "cheaper"}).status_code == 422
     assert client.post("/copilot/reformulate", json={"code": "1111111", "max_results": 9}).status_code == 422
+
+
+def test_a_garbled_ingredient_list_is_refused_instead_of_graded_A(client):
+    response = client.post("/copilot/reformulate", json={"code": "3333333"})
+    assert response.status_code == 422 and "no nutrient profile" in response.json()["detail"]
+
+
+def test_the_official_grade_comes_with_the_estimated_one_and_a_far_estimate_is_flagged(client):
+    normal = client.post("/copilot/reformulate", json={"code": "1111111"}).json()
+    assert normal["original"]["official_grade"] == "D" and normal["original"]["nutri_grade"] in "ABCDE"
+    far = client.post("/copilot/reformulate", json={"code": "4444444"}).json()
+    assert far["original"]["official_grade"] == "A" and far["original"]["nutri_grade"] != "A"
+    assert [w["code"] for w in far["warnings"]] == ["grade_far_from_official"]
+    assert far["warnings"][0]["text"].startswith("The grade estimated")
+    spanish = client.post("/copilot/reformulate?lang=es", json={"code": "4444444"}).json()
+    assert spanish["warnings"][0]["text"].startswith("La nota estimada")
+
+
+def test_proposals_that_look_identical_are_not_repeated(client):
+    body = client.post("/copilot/reformulate", json={"code": "1111111", "goal": "both", "max_results": 5}).json()
+    recipes = [{i["id"]: i["share_pct"] for i in r["recipe"]} for r in body["reformulations"]]
+    for n, a in enumerate(recipes):
+        for b in recipes[n + 1:]:
+            assert max(abs(a.get(t, 0) - b.get(t, 0)) for t in set(a) | set(b)) >= 1.0 - 0.1  # rounding to 0.1 pp
 
 
 def test_without_the_tables_the_endpoint_says_503(client, tmp_path):

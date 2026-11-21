@@ -28,6 +28,9 @@ from models.optimizer import recipe as R
 router = APIRouter(tags=["copilot"])
 BUDGET = 1500  # evaluations per request: well under a second
 MIN_EXPOSURE_PCT = 5.0
+MAX_UNKNOWN_SHARE = 0.5  # above this the nutrition is mostly a guess (typically one garbled OCR ingredient): refuse
+NEAR_TWIN_PP = 1.0  # two proposals closer than this on every ingredient count as one
+FAR_GRADE_LETTERS = 2  # warn when the estimated starting grade is this many letters or more from the printed one
 
 _ctx: R.Context | None = None
 _lock = threading.Lock()
@@ -40,6 +43,13 @@ CAVEATS = [
     "the ingredients appear together in OFF products.",
     "Swaps come from a small hand-written table. A proposal is a suggestion to test, not a validated recipe.",
 ]
+
+
+WARNINGS = {
+    "grade_far_from_official": "The grade estimated for the original recipe is two or more letters away from the grade printed on "
+                              "the product, so its ingredient list or nutrient estimate is unreliable: treat these proposals "
+                              "with caution.",
+}
 
 
 class ReformulateRequest(BaseModel):
@@ -138,7 +148,17 @@ def _reformulate(req: ReformulateRequest):
         raise HTTPException(status_code=422, detail="The nutrition of this recipe cannot be estimated (no nutrient profiles for its ingredients).")
     problem = ga.Problem(original, ctx, goal=req.goal if commodity or req.goal == "nutriscore" else "nutriscore", commodity=commodity)
     unknown = R.unknown_share(original, ctx)
-    found = ga.optimize(problem, budget=BUDGET, top_k=req.max_results)
+    if unknown > MAX_UNKNOWN_SHARE:
+        raise HTTPException(status_code=422, detail=f"{100 * unknown:.0f}% of this recipe has no nutrient profile (its "
+                            "ingredient list is probably garbled), so its nutrition cannot be estimated.")
+    # ask for extra candidates and keep only those that differ visibly: no ingredient moves by NEAR_TWIN_PP or more
+    # against a proposal already kept (a 0.1 pp difference is the same suggestion to a person)
+    found = []
+    for candidate in ga.optimize(problem, budget=BUDGET, top_k=3 * req.max_results):
+        if all(max(abs(candidate.get(t, 0.0) - other.get(t, 0.0)) for t in set(candidate) | set(other)) * 100 >= NEAR_TWIN_PP
+               for other in found):
+            found.append(candidate)
+    found = found[: req.max_results]
     results = []
     for candidate in found:
         e = ga.evaluate(candidate, problem)
@@ -151,16 +171,21 @@ def _reformulate(req: ReformulateRequest):
             "constraints": e["checks"], "why": why(changed, e["points_gained"], e["exposure_cut"], commodity),
         })
     base_points = problem.base_points
+    estimated = nutriscore.grade(base_points) if base_points is not None else None
+    official = product["nutriscore"].upper() if product["nutriscore"] else None
+    warnings = []
+    if estimated and official and abs(ord(estimated) - ord(official)) >= FAR_GRADE_LETTERS:
+        warnings.append({"code": "grade_far_from_official", "text": WARNINGS["grade_far_from_official"]})
     return {
         "product": {"code": product["code"], "name": product["name"], "printed_nutriscore": product["nutriscore"]},
         "goal": problem.goal, "commodity": commodity,
         "original": {"recipe": describe(original, ctx, texts), "nutri_points": base_points,
-                     "nutri_grade": nutriscore.grade(base_points) if base_points is not None else None,
+                     "nutri_grade": estimated, "official_grade": official,
                      "exposure_pct": round(problem.base_exposure, 1) if commodity else None,
                      "share_without_nutrient_profile_pct": round(100 * unknown, 1)},
         "reformulations": results,
         "checks": {"grade_is_indicative": True, "functions_kept": True, "plausibility": "ingredient co-occurrence (PMI)", "flavour_checked": False,
                    "bert_checked": False},
-        "caveats": CAVEATS,
+        "caveats": CAVEATS, "warnings": warnings,
         "note": None if results else "No reformulation passed every constraint and improved the goal for this product.",
     }

@@ -204,6 +204,8 @@ def copilot_response(result: dict, lang: Lang) -> dict:
             if "why" in r:
                 r["why"] = why_text(r, result.get("commodity"), lang)
         result["caveats"] = [CAVEATS_ES.get(c, c) for c in result.get("caveats") or []]
+        for warning in result.get("warnings") or []:
+            warning["text"] = WARNINGS_ES.get(warning.get("code"), warning["text"])
         result["note"] = note_text(result.get("note"), lang)
     return result
 
@@ -231,6 +233,12 @@ NOTES_ES = {
         "Ninguna reformulación cumplió todas las restricciones y mejoró el objetivo para este producto.",
     # api/radar.py
     "No backtest for this commodity yet.": "Todavía no hay backtest para esta materia prima.",
+}
+
+WARNINGS_ES = {
+    "grade_far_from_official": "La nota estimada para la receta original está dos o más letras lejos de la que figura en el "
+                               "producto, así que su lista de ingredientes o la estimación nutricional no es fiable: toma "
+                               "estas propuestas con cautela.",
 }
 
 CAVEATS_ES = {
