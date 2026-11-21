@@ -28,7 +28,7 @@ def test_junk(text):
 @pytest.mark.parametrize("text", [
     "azúcar", "Harina de trigo", "manteca de cacao", "aceite de girasol alto oleico", "grasa de palma",
     "leche desnatada en polvo", "cacao desgrasado en polvo", "chocolate con leche", "sal", "agua",
-    "proteínas de leche", "jarabe de glucosa",
+    "proteínas de leche", "jarabe de glucosa", "té", "ei",   # real 2-letter ingredients (Pol's review)
 ])
 def test_real_ingredients_are_not_junk(text):
     assert not is_junk(text) and not is_blob(text)

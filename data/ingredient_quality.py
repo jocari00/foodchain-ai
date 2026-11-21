@@ -21,10 +21,15 @@ JUNK = re.compile(f"{HEADING}|{NUTRITION}|{STORAGE}", re.IGNORECASE)
 BLOB_WORDS = 8  # a "single ingredient" longer than this is a paragraph OFF could not split
 
 
+SHORT_REAL = {"té", "te", "ei", "ou", "uf"}  # real 2-letter ingredients: tea (es/fr), egg (nl), egg (pt)
+
+
 def is_junk(text: str | None) -> bool:
-    """A heading, nutrition-table text, a storage/lot/allergen line, or a 1–2 letter fragment: not food."""
+    """A heading, nutrition-table text, a storage/lot/allergen line, or a 1–2 letter OCR fragment: not food."""
     t = (text or "").strip().lower()
-    return len(t) <= 2 or bool(JUNK.search(t))
+    if len(t) <= 2:
+        return t not in SHORT_REAL
+    return bool(JUNK.search(t))
 
 
 def is_blob(text: str | None) -> bool:
