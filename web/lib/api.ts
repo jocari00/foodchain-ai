@@ -275,6 +275,7 @@ export type ProductExposure = {
     price_model_reliable: boolean;
     estimated_price_change_pct: number | null;
   }[];
+  unreadable?: boolean;  // the list names a commodity but is too garbled to estimate shares (QA2-19)
 };
 
 export function getProductExposure(code: string, shockPct = 40, lang?: Locale): Promise<ProductExposure | null> {

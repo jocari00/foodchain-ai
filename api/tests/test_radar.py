@@ -96,3 +96,22 @@ def test_product_exposure_scales_the_category_impact(client):
     bread = client.get("/products/bread/exposure").json()["commodities"][0]
     assert bread["commodity"] == "wheat" and bread["estimated_price_change_pct"] is None  # model not reliable
     assert client.get("/products/nope/exposure").status_code == 404
+
+
+def test_garbled_list_that_names_a_commodity_is_flagged_unreadable():
+    # QA2-19: data/exposure.py hides a list it can't read; the page must not then claim "no cocoa found".
+    import duckdb
+    from api import radar
+    con = duckdb.connect()
+    con.sql("""CREATE TABLE products AS SELECT * FROM (VALUES
+        ('choc', '[{"text": "Energia Grasas", "id": null}, {"text": "x", "id": null, "ingredients": [{"text": "manteca de cacao", "id": null}]}]'),
+        ('salt', '[{"text": "sal marina", "id": "en:sea-salt"}]'),
+        ('bad',  'not json'),
+        ('none', NULL)) t(code, ingredients)""")
+    assert radar._mentions_a_commodity(con, "choc")       # nested "manteca de cacao" → cocoa
+    assert not radar._mentions_a_commodity(con, "salt")   # really nothing we track
+    assert not radar._mentions_a_commodity(con, "bad") and not radar._mentions_a_commodity(con, "none")
+
+
+def test_product_with_exposure_is_not_unreadable(client):
+    assert client.get("/products/bar/exposure").json()["unreadable"] is False
