@@ -59,7 +59,7 @@ function Alternatives({ name, commodity, result, t, lang }: { name: string; comm
               {s.brands && <span className="sub">{s.brands}</span>}
               <span className="alt-figures num">
                 <span style={{ color: `var(--${commodity})` }}>{s.exposure_pct.toFixed(0)}% {name.toLowerCase()}</span>
-                <span className="down">{t.points(s.exposure_drop_pp.toFixed(0))}</span>
+                <span className="down">{t.points(s.exposure_drop_pp.toFixed(0), name.toLowerCase())}</span>
               </span>
             </li>
           ))}
@@ -129,6 +129,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
                 <span>{t.shareOf(headline.exposure_pct.toFixed(0), headline.name.toLowerCase())}</span>
                 <Link prefetch={false} href={path(lang, `/scenario?commodity=${headline.commodity}&shock=${SHOCK}`)}><b>{t.tryShock}</b></Link>
               </span>
+              {exposed.length > 1 && <span className="fine">{t.headlineWhy}</span>}
             </div>
           ) : exposed.length > 0 ? (
             <p className="note">{t.notReliable(exposed.map((c) => c.name.toLowerCase()).join(t.and), exposed.length > 1)}</p>

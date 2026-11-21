@@ -14,6 +14,7 @@ Control logic (ours, not the LLM's):
 """
 
 import json
+import re
 import time
 
 from api.agent import language, llm, tools
@@ -53,7 +54,8 @@ search for it first, then call reformulate with its barcode.
 harvest repeats. Only cocoa (Côte d'Ivoire, Ghana) is covered.
 13. Write plain text with Markdown (bold, lists, tables) only: never LaTeX (no \\frac, \\times, \\text, \\[ \\]). \
 Write a calculation in words or as "2.35% × 7.2 / 37.5 ≈ 0.5%".
-14. Tool results come back in the user's language: use their names (commodity_name, product, category and \
+14. In Spanish, call the pass-through model "modelo de traslado de precios" (never "paso-a-precio" or "pass-through"). \
+Tool results come back in the user's language: use their names (commodity_name, product, category and \
 ingredient names) as given and don't translate them back. In Spanish, write numbers with a decimal comma (51,6 %).
 15. Never show internal field names or code formatting (no `price_model_reliable`, no snake_case such as \
 sunflower_oil): say it in plain words ("there is no reliable price estimate for sugar yet").
@@ -63,6 +65,22 @@ If a tool's own numbers disagree with each other, say so instead of repeating th
 17. For "which products are most exposed / contain the most X", call run_scenario with shock_pct 0 (no shock): \
 it returns the most exposed products. Don't describe it as a price shock.
 Politely decline questions unrelated to food products and commodity prices."""
+
+
+_LATEX = [
+    (re.compile(r"\\\[|\\\]|\\\(|\\\)|\$\$"), ""),                    # display/inline math delimiters
+    (re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}"), r"\1 / \2"),      # \frac{a}{b} -> a / b
+    (re.compile(r"\\(?:text|mathrm|textbf)\{([^{}]*)\}"), r"\1"),     # \text{x} -> x
+    (re.compile(r"\\times"), "×"), (re.compile(r"\\approx"), "≈"), (re.compile(r"\\cdot"), "·"),
+    (re.compile(r"\\%"), "%"), (re.compile(r"\\,|\\ "), " "),
+]
+
+
+def plain_math(text: str) -> str:
+    """The model sometimes writes LaTeX despite rule 13, and the web shows it raw (QA-5): turn it into plain text."""
+    for pattern, repl in _LATEX:
+        text = pattern.sub(repl, text)
+    return text
 
 
 def log_event(event: str, **fields):
@@ -112,7 +130,7 @@ def _result(reply: dict, trace: list[dict], steps: int, stopped: str, started: f
     log_event("agent_answer", stopped=stopped, steps=steps, tools=len(trace), model=reply.get("model", llm.model_name()),
               ms=round((time.perf_counter() - started) * 1000))
     return {
-        "answer": (reply["content"] or "").strip() or "Sorry, I could not produce an answer.",
+        "answer": plain_math((reply["content"] or "").strip()) or "Sorry, I could not produce an answer.",
         "tool_calls": trace,
         "steps": steps,
         "stopped": stopped,
