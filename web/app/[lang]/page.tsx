@@ -144,7 +144,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
                 <span className="fine">{t.radar.climateModel}</span>
               </div>
               <div className="bars">
-                {cocoa.supply_risk.map((r) => (
+                {[...cocoa.supply_risk].sort((a, b) => b.bad_harvest_probability - a.bad_harvest_probability).map((r) => (  // same order as /risk (QA2-11)
                   <div className="bar-row" key={r.iso3}>
                     <span className="bar-label">{r.name.replaceAll("'", "’")}</span>
                     <span className="bar-track">

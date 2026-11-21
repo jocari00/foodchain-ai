@@ -6,6 +6,7 @@ the file. These functions are also the agent's `search_products` tool.
 """
 
 import json
+import re
 import threading
 
 import duckdb
@@ -59,12 +60,15 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
     # word; short camel case (KitKat, McVitie's, PepsiCo) is left alone.
     unglue = r"""regexp_replace(regexp_replace({t}, '(\p{{Lu}}{{2,}})(\p{{Lu}}\p{{Ll}}{{2,}})', '\1 \2', 'g'),
                                 '(\p{{Ll}}{{4,}})(\p{{Lu}}\p{{Ll}}{{3,}})', '\1 \2', 'g')"""
-    names_fixed = "list_transform(product_name, x -> {'lang': x.lang, 'text': " + unglue.format(t="x.text") + "})"
+    # A name that is only digits is a barcode typed into the name field (QA2-25, "4000539107245"): ignore it.
+    real = "list_filter(product_name, x -> NOT regexp_full_match(trim(coalesce(x.text, '')), '[0-9 ]*'))"
+    names_fixed = f"list_transform({real}, x -> {{'lang': x.lang, 'text': " + unglue.format(t="x.text") + "})"
     # Prefer the Spanish name, then the main one.
-    name = unglue.format(t="""coalesce(
-        list_filter(product_name, x -> x.lang = 'es')[1].text,
-        list_filter(product_name, x -> x.lang = 'main')[1].text,
-        product_name[1].text)""")
+    name = unglue.format(t=f"""coalesce(
+        list_filter({real}, x -> x.lang = 'es')[1].text,
+        list_filter({real}, x -> x.lang = 'main')[1].text,
+        ({real})[1].text,
+        nullif(trim(split_part(brands, ',', 1)), ''))""")  # no real name: show the brand, not the barcode
     con.sql(f"""
         CREATE TABLE products AS
         SELECT
@@ -128,35 +132,58 @@ def _normalise(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
 
 
+STOP_WORDS = {"de", "del", "con", "y", "e", "el", "la", "los", "las", "al", "en", "a", "the", "and", "with", "of"}
+
+
 def search_products(q: str, limit: int = 20) -> list[dict]:
     """Products matching `q`, ignoring case and accents ("azucar" finds "Azúcar"), on the name in any language or the brand.
 
-    A barcode (8 to 14 digits) finds that product directly, ignoring leading zeros (QA-35).
-    Ranking (QA-40): names that start with `q`, then products whose first ingredient is `q` (milks before "Leche"
-    chocolates), then products with a brand and a category (before bare, unlabelled entries), then shorter names.
+    - A barcode (8 to 14 digits) finds that product directly, ignoring leading zeros (QA-35).
+    - Several words match in any order: "galletas chocolate" finds "Galletas con chocolate" (QA2-23); every word that
+      isn't a stop word ("con", "de", …) must appear.
+    - Ranking: names that start with `q` (sunflower-oil bottles before tuna in oil); every query word in the name; a
+      Spanish category containing `q` ("galletas" → biscuits, not a salami named "Galletas", QA2-3); an English category
+      slug containing `q` ("cola" → colas before ColaCao/Colagenpol, QA2-24); whole-word matches; products whose first
+      ingredient is `q` (milks before "Leche" chocolates, QA-40); a brand and a category; shorter names.
+    - Nothing found: a fuzzy match on the first word of the name or the brand ("nutela" → Nutella, QA2-28).
     """
     q = q.strip()
     n = _normalise(q)
     if q.isdigit() and 8 <= len(q) <= 14:
-        where = "ltrim(code, '0') = ltrim($n, '0')"
-    else:
-        where = """strip_accents(lower(products.name)) LIKE '%' || $n || '%'
-           OR strip_accents(lower(coalesce(brands, ''))) LIKE '%' || $n || '%'
-           OR len(list_filter(names, x -> strip_accents(lower(x.text)) LIKE '%' || $n || '%')) > 0"""
+        return _search("ltrim(code, '0') = ltrim($n, '0')", n, [], limit)
+    words = [w for w in re.findall(r"\w+", n) if w not in STOP_WORDS] or [n]
+    hay = """strip_accents(lower(coalesce(products.name, '') || ' ' || coalesce(brands, '') || ' ' ||
+             coalesce(array_to_string(list_transform(names, x -> x.text), ' '), '')))"""
+    where = " AND ".join(f"{hay} LIKE '%' || $w{i} || '%'" for i in range(len(words)))
+    rows = _search(where, n, words, limit)
+    if rows or len(n) < 4:
+        return rows
+    fuzzy = """jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(products.name, ''), ' ', 1))), $n) >= 0.9
+            OR jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(brands, ''), ',', 1))), $n) >= 0.9"""
+    return _search(fuzzy, n, [], limit)
+
+
+def _search(where: str, n: str, words: list[str], limit: int) -> list[dict]:
+    params = {"n": n, "limit": limit, **{f"w{i}": w for i, w in enumerate(words)}}
+    words_in_name = " + ".join(f"(strip_accents(lower(coalesce(products.name, ''))) LIKE '%' || $w{i} || '%')::INT"
+                               for i in range(len(words))) or "FALSE"
     rows = _cursor().execute(
         f"""
         SELECT code, products.name, brands, category, nutriscore_grade
         FROM products LEFT JOIN cat_es c ON c.id = products.category
         WHERE {where}
         ORDER BY
-            strip_accents(lower(coalesce(products.name, ''))) LIKE $n || '%' DESC,
-            strip_accents(lower(coalesce(c.name, ''))) LIKE '%' || $n || '%' DESC,   -- "Galletas" biscuits before a salami named "Galletas" (QA2-3)
+            strip_accents(lower(coalesce(products.name, ''))) LIKE $n || '%' DESC,      -- name starts with the query (oil bottles before tuna in oil)
+            {words_in_name} DESC,                                                       -- every query word in the name
+            strip_accents(lower(coalesce(c.name, ''))) LIKE '%' || $n || '%' DESC,     -- Spanish category contains the query (QA2-3, QA2-24)
+            strip_accents(lower(array_to_string(list_filter(categories_tags, x -> starts_with(x, 'en:') AND NOT contains(x, ' ')), ' '))) LIKE '%' || replace($n, ' ', '-') || '%' DESC,  -- "cola": en:colas, not horsetail (es:cola-de-caballo)
+            regexp_matches(strip_accents(lower(coalesce(products.name, ''))), '(^|[^a-z0-9])' || $n || '([^a-z0-9]|$)') DESC,
             strip_accents(lower(coalesce(json_extract_string(ingredients, '$[0].text'), ''))) LIKE $n || '%' DESC,
             (coalesce(brands, '') <> '' AND category IS NOT NULL) DESC,
             length(products.name), code
         LIMIT $limit
         """,
-        {"n": n, "limit": limit},
+        params,
     ).fetchall()
     return [
         {"code": code, "name": name, "brands": brands, "category": category, "nutriscore": _grade(nutriscore)}

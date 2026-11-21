@@ -62,7 +62,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
                     background: value > 0 ? "var(--up)" : "var(--down)",
                   }} />
                 </span>
-                <span className={`bar-value ${value > 0 ? "up" : "down"}`}>{value > 0 ? "+" : ""}{value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className={`bar-value ${value > 0 ? "up" : "down"}`}>{value > 0 ? "+" : value < 0 ? "−" : ""}{Math.abs(value).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
             ))}
           </div>
