@@ -90,3 +90,12 @@ def test_nothing_valid_returns_an_empty_list_not_the_original():
     ctx.substitutes = {}
     p = ga.Problem({"en:salt": 1.0}, ctx, goal="nutriscore")
     assert ga.optimize(p, budget=100) == []
+
+def test_share_is_never_shifted_between_two_forms_of_the_same_commodity():  # QA2-18
+    import random
+    ctx = make_ctx()
+    ctx.commodity["en:palm-oil"] = "sunflower_oil"  # stands in for "high-oleic sunflower oil": same commodity as en:sunflower-oil
+    recipe = {"en:sunflower-oil": 0.5, "en:palm-oil": 0.5}
+    p = ga.Problem(recipe, ctx, goal="nutriscore")
+    rng = random.Random(0)
+    assert all(ga.shift_move(recipe, p, rng) == recipe for _ in range(50))
