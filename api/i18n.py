@@ -300,8 +300,8 @@ def why_text(reformulation: dict, commodity: str | None, lang: Lang) -> str:
     `lang`, using the ingredient names already localized in `changes` (so an English page never says "Harina de trigo")."""
     changed = reformulation.get("changes") or []
     if lang == "en":
-        down = [c for c in changed if c["to_pct"] < c["from_pct"]]
-        up = [c for c in changed if c["to_pct"] > c["from_pct"]]
+        down = sorted((c for c in changed if c["to_pct"] < c["from_pct"]), key=lambda c: c["to_pct"] - c["from_pct"])  # biggest drop first
+        up = sorted((c for c in changed if c["to_pct"] > c["from_pct"]), key=lambda c: c["from_pct"] - c["to_pct"])  # biggest rise first (QA3: the sentence named the smallest)
         parts = []
         if down and up:
             parts.append(f"Moves {down[0]['from_pct'] - down[0]['to_pct']:.0f} points from {down[0]['name']} to {up[0]['name']}")
@@ -314,8 +314,8 @@ def why_text(reformulation: dict, commodity: str | None, lang: Lang) -> str:
             effects.append(f"{abs(cut):.0f} pp {'less' if cut > 0 else 'more'} {commodity_name(commodity, 'en').lower()}")
         sentence = ". ".join(parts + ([", ".join(effects)] if effects else []))
         return (sentence[:1].upper() + sentence[1:] + ". " if sentence else "") + "Every original function is still covered."
-    down = [c for c in changed if c["to_pct"] < c["from_pct"]]
-    up = [c for c in changed if c["to_pct"] > c["from_pct"]]
+    down = sorted((c for c in changed if c["to_pct"] < c["from_pct"]), key=lambda c: c["to_pct"] - c["from_pct"])  # biggest drop first
+    up = sorted((c for c in changed if c["to_pct"] > c["from_pct"]), key=lambda c: c["from_pct"] - c["to_pct"])  # biggest rise first (QA3: the sentence named the smallest)
     parts = []
     if down and up:
         parts.append(f"Pasa {down[0]['from_pct'] - down[0]['to_pct']:.0f} puntos de {down[0]['name']} a {up[0]['name']}")

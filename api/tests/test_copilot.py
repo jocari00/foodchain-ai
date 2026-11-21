@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from api import config, copilot, products
+from api import config, copilot, i18n, products
 from api.main import app
 from models.optimizer.tests.test_optimizer import NUTRIENTS, PROFILE, TOKENS
 
@@ -117,7 +117,7 @@ def test_the_why_sentence_uses_the_localized_ingredient_names_not_the_labels_lan
         assert body["reformulations"], body
         for r in body["reformulations"]:
             moved = [c for c in r["changes"] if c["to_pct"] < c["from_pct"]]
-            gained = [c for c in r["changes"] if c["to_pct"] > c["from_pct"]]
+            gained = sorted((c for c in r["changes"] if c["to_pct"] > c["from_pct"]), key=lambda c: c["from_pct"] - c["to_pct"])  # biggest rise first
             if moved and gained:  # the sentence names the same ingredients as the table next to it
                 assert r["why"].startswith(start) and moved[0]["name"] in r["why"] and gained[0]["name"] in r["why"]
             assert r["why"].endswith(end)
@@ -157,3 +157,12 @@ def test_defining_tokens_come_from_the_name_and_the_categories():
     spread = {"name": "Nocilla", "categories": ["en:spreads", "en:cocoa-and-hazelnuts-spreads"]}
     assert copilot.defining_tokens(spread, original) == {"en:hazelnut", "en:cocoa"}
     assert copilot.defining_tokens({"name": "Galletas", "categories": []}, original) == set()
+
+def test_the_why_sentence_names_the_biggest_gain_not_the_smallest():  # QA3 (sponge cake: "chocolate chunk" +0.8 instead of oat flour +19.6)
+    changed = [{"name": "wheat flour", "from_pct": 40.0, "to_pct": 30.0},
+               {"name": "oat flour", "from_pct": 0.0, "to_pct": 19.6},
+               {"name": "chocolate chunk", "from_pct": 1.2, "to_pct": 2.0},
+               {"name": "rye flour", "from_pct": 0.0, "to_pct": 11.0}]
+    assert "from wheat flour to oat flour" in copilot.why(changed, 1, 0, None)
+    proposal = {"changes": changed, "points_gained": 1, "exposure_cut_pp": 0}
+    assert "de wheat flour a oat flour" in i18n.why_text(proposal, None, "es")
