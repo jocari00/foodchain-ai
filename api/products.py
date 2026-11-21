@@ -96,18 +96,41 @@ def reset():
         _con = None
 
 
+def _normalise(text: str) -> str:
+    """Lower case without accents, like DuckDB's strip_accents(lower(...)): "Azúcar" -> "azucar"."""
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
+
+
 def search_products(q: str, limit: int = 20) -> list[dict]:
-    """Products whose name or brand contains `q` (case-insensitive). Names starting with `q` come first."""
+    """Products matching `q`, ignoring case and accents ("azucar" finds "Azúcar"), on the name in any language or the brand.
+
+    A barcode (8 to 14 digits) finds that product directly, ignoring leading zeros (QA-35).
+    Ranking (QA-40): names that start with `q`, then products whose first ingredient is `q` (milks before "Leche"
+    chocolates), then products with a brand and a category (before bare, unlabelled entries), then shorter names.
+    """
+    q = q.strip()
+    n = _normalise(q)
+    if q.isdigit() and 8 <= len(q) <= 14:
+        where = "ltrim(code, '0') = ltrim($n, '0')"
+    else:
+        where = """strip_accents(lower(name)) LIKE '%' || $n || '%'
+           OR strip_accents(lower(coalesce(brands, ''))) LIKE '%' || $n || '%'
+           OR len(list_filter(names, x -> strip_accents(lower(x.text)) LIKE '%' || $n || '%')) > 0"""
     rows = _cursor().execute(
-        """
+        f"""
         SELECT code, name, brands, category, nutriscore_grade
         FROM products
-        WHERE name ILIKE '%' || $q || '%' OR brands ILIKE '%' || $q || '%'
-           OR len(list_filter(names, x -> x.text ILIKE '%' || $q || '%')) > 0
-        ORDER BY name ILIKE $q || '%' DESC, length(name), code
+        WHERE {where}
+        ORDER BY
+            strip_accents(lower(coalesce(name, ''))) LIKE $n || '%' DESC,
+            strip_accents(lower(coalesce(json_extract_string(ingredients, '$[0].text'), ''))) LIKE $n || '%' DESC,
+            (coalesce(brands, '') <> '' AND category IS NOT NULL) DESC,
+            length(name), code
         LIMIT $limit
         """,
-        {"q": q, "limit": limit},
+        {"n": n, "limit": limit},
     ).fetchall()
     return [
         {"code": code, "name": name, "brands": brands, "category": category, "nutriscore": _grade(nutriscore)}
