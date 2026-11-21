@@ -117,7 +117,7 @@ def run_scenario(commodity: str, shock_pct: float, horizon_months: int = 12, lim
     ).fetchone()[0]
     rows = con.execute(
         """
-        SELECT e.code, p.name, p.brands, p.categories_tags[-1] AS category, e.exposure_pct::DOUBLE,
+        SELECT e.code, p.name, p.brands, p.category, e.exposure_pct::DOUBLE,
                e.declared_share::DOUBLE
         FROM exposure e JOIN products p USING (code)
         WHERE e.commodity = $c AND e.exposure_pct >= $m
