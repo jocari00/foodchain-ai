@@ -176,7 +176,8 @@ a.kpi:hover { border-color: var(--ink-3); }
 .kpi-value small { font-size: 0.85rem; font-weight: 400; color: var(--ink-3); margin-left: 3px; letter-spacing: 0; }
 .kpi-foot { font-size: 0.8rem; color: var(--ink-3); }
 .kpi-foot .delta { margin-right: 4px; }
-.dash { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.dash { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: stretch; }
+.dash > .stack > :last-child { flex: 1; }
 @media (max-width: 1100px) { .dash { grid-template-columns: 1fr; } }
 
 /* ---- Deltas and pills ---- */
@@ -415,8 +416,8 @@ html .chat-user { color: #07090d; background: var(--amber); }
 html .brand-mark { border-radius: 0; }
 html .chart text { font-size: 8px; }
 html .chart .end-label { font-size: 9px; }
-html .dash .panel .chart { max-height: 300px; }
-html .market .spark { max-width: 260px; }
+html .market .spark { max-width: none; }
+html .market .spark-cell { width: 40%; }
 
 /* Narrow screens, terminal layer. The rules above are prefixed with `html`, which beats the base 960 px media query
    (QA-51), so the phone layout is restated here with the same specificity: sidebar → top bar, sections in a row. */
@@ -434,3 +435,14 @@ html .market .spark { max-width: 260px; }
 }
 
 html .tick-label { color: var(--ink-3); font-size: 0.7rem; }  /* QA-11 */
+
+/* QA-42: very long words (a pasted barcode string, a 300-letter query) wrap instead of running off the screen */
+h1, h2, .lead, .empty, .note, .prose { overflow-wrap: anywhere; }
+/* QA-44: the punched-hole dot on the price tag read as an unexplained control in the terminal look */
+html .tag::before { display: none; }
+/* QA-66: the chat box grows with the question (up to ~6 lines) */
+.chat-textarea { resize: none; field-sizing: content; min-height: 0; max-height: 9.5em; line-height: 1.4; }
+/* QA-65: the raw tool data is a small "data" toggle after each readable step */
+.raw-toggle { display: inline; }
+.raw-toggle summary { display: inline; cursor: pointer; color: var(--ink-3); font-size: 0.72rem; text-decoration: underline dotted; }
+.raw-toggle[open] { display: block; }

@@ -93,7 +93,7 @@ export default async function ScenarioPage(props: PageProps<"/[lang]/scenario">)
             <div className="panel">
               <div className="panel-head">
                 <h3>{t.backtestTitle}</h3>
-                {backtest?.through && <span className="fine">{t.backtestRange(monthLabel(backtest.through, false, lang))}</span>}
+                {backtest && backtest.months.length > 0 && <span className="fine">{t.backtestRange(monthLabel(backtest.months[backtest.months.length - 1].date, false, lang))}</span>}
               </div>
               {backtest && backtest.months.length > 1 ? (
                 <>

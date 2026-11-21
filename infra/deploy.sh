@@ -37,7 +37,7 @@ echo "Account $ACCOUNT, region $REGION, image tag $TAG"
 step "2/7 Synthesize the CloudFormation templates (CDK, bootstrap-free)"
 [ -d .venv ] && export PATH="$PWD/.venv/bin:$PATH"   # cdk.json runs "python app.py": needs aws-cdk-lib
 (cd infra && CDK_DEFAULT_ACCOUNT=$ACCOUNT npx -y aws-cdk@2 synth -q -c image_tag="$TAG" \
-  ${ALERT_EMAIL:+-c alert_email="$ALERT_EMAIL"} >/dev/null)
+  ${ALERT_EMAIL:+-c alert_email="$ALERT_EMAIL"} ${KEEP_WARM:+-c keep_warm="$KEEP_WARM"} >/dev/null)
 
 deploy_stack() {  # `cdk deploy` needs iam:PassRole on the bootstrap roles, which Learner Lab denies
   echo "--- $1"

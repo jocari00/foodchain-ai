@@ -12,11 +12,11 @@ type T = Dictionary["chat"];
 
 type Message = ChatTurn & { reply?: AgentReply; error?: boolean };
 
-export default function Chat({ lang }: { lang: Locale }) {
+export default function Chat({ lang, initial = "" }: { lang: Locale; initial?: string }) {
   // Read the dictionary here: its message functions can't be passed from a Server Component as props.
   const t = dictionary(lang).chat;
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initial);
   const [busy, setBusy] = useState(false);
   const last = useRef<HTMLLIElement>(null);
   // Bring each new message (and the "thinking" line) into view, so a long answer doesn't land below the fold (QA-64).
@@ -82,10 +82,12 @@ export default function Chat({ lang }: { lang: Locale }) {
       </ol>
 
       <form className="searchbar chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <input
-          className="input"
+        <textarea
+          className="input chat-textarea"
+          rows={1}
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
           placeholder={t.placeholder}
           maxLength={1000}
           aria-label={t.label}
@@ -103,8 +105,9 @@ function Steps({ calls, t, lang }: { calls: AgentToolCall[]; t: T; lang: Locale 
     <ol className="steps">
       {calls.map((call, i) => (
         <li key={i} className={call.ok ? undefined : "up"}>
-          <details>
-            <summary>{describe(call, t, lang)}</summary>
+          <span>{describe(call, t, lang)}</span>{" "}
+          <details className="raw-toggle">
+            <summary>{t.raw}</summary>
             <pre className="raw">{JSON.stringify({ args: call.args, result: call.result }, null, 2)}</pre>
           </details>
         </li>
