@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   getProduct,
@@ -67,6 +68,14 @@ function Alternatives({ name, commodity, result, t, lang }: { name: string; comm
       )}
     </div>
   );
+}
+
+// The tab says what the page is: the product's name, or "404" for an unknown barcode like the other 404 (QA2-10).
+// getProduct is fetched again by the page; Next deduplicates the identical request.
+export async function generateMetadata(props: PageProps<"/[lang]/products/[code]">): Promise<Metadata> {
+  const { code, lang } = await props.params;
+  const product = await getProduct(code, asLocale(lang));
+  return { title: product ? `${product.name ?? product.code} · FoodChain AI` : "404 · FoodChain AI" };
 }
 
 export default async function ProductPage(props: PageProps<"/[lang]/products/[code]">) {
