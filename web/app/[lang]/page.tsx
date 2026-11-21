@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import { euro, getRadar, monthLabel, pct, perUnit, type MonthValue, type RadarCommodity } from "@/lib/api";
 import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 import { Legend, LineChart, Sparkline } from "./ui/charts";
-import SearchForm from "./search-form";
 
 // FoodChain Radar: the home page. Opens with the finding the whole product is about (a world price moving and the
 // shelf following), then one shelf tag per commodity, then where the shelf has caught up and where it hasn't.
@@ -29,21 +28,27 @@ function rebased(world: MonthValue[], shelf: MonthValue[], lang: Locale) {
   };
 }
 
-function ShelfTag({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Locale }) {
+// "up" (red) for a rise, "down" (green) for a fall, nothing for no change or a missing value.
+const direction = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
+
+// One row per commodity: world price, change over 12 months, the last two years as a sparkline, and how many Spanish
+// products contain it. The whole row opens that commodity's price-shock scenario.
+function MarketRow({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Locale }) {
   const change = c.price.change_12m_pct;
+  const name = commodityName(lang, c.id, c.name);
   return (
-    <Link className="tag" href={path(lang, `/scenario?commodity=${c.id}`)} aria-label={t.radar.tagAria(commodityName(lang, c.id, c.name))}>
-      <span className="tag-name">{commodityName(lang, c.id, c.name)}</span>
-      <span className="tag-price">
-        {euro(c.price.value, lang)}
-        <small>{perUnit(c.price.unit)}</small>
-      </span>
-      <Sparkline values={c.price.history.slice(-24).map((m) => m.value)} height={36} />
-      <span className="tag-foot">
-        <span><b>{pct(change, lang)}</b> {t.radar.months12}</span>
-        <span>{t.radar.productsN(c.exposed_products.toLocaleString(lang))}</span>
-      </span>
-    </Link>
+    <tr>
+      <td>
+        <Link className="market-name" href={path(lang, `/scenario?commodity=${c.id}`)} aria-label={t.radar.tagAria(name)}>
+          <span className="swatch" style={{ background: `var(--${c.id})` }} />
+          {name}
+        </Link>
+      </td>
+      <td className="r market-price">{euro(c.price.value, lang)}<small>{perUnit(c.price.unit)}</small></td>
+      <td className={`r delta ${direction(change)}`}>{pct(change, lang)}</td>
+      <td className="hide-sm spark-cell"><div className="spark"><Sparkline values={c.price.history.slice(-24).map((m) => m.value)} color={`var(--${c.id})`} height={28} /></div></td>
+      <td className="r hide-sm">{c.exposed_products.toLocaleString(lang)}</td>
+    </tr>
   );
 }
 
@@ -58,20 +63,51 @@ export default async function Radar(props: PageProps<"/[lang]">) {
   const shelfEnd = story?.shelf.at(-1)?.y ?? null;
   const peak = story ? Math.max(...story.world.map((p) => p.y ?? 0)) : null;
 
+  const links = radar.commodities.reduce((n, c) => n + c.exposed_products, 0);
+  const worstHarvest = cocoa?.supply_risk ? [...cocoa.supply_risk].sort((a, b) => b.bad_harvest_probability - a.bad_harvest_probability)[0] : null;
+  const delta = (v: number | null | undefined) => <span className={`delta ${direction(v)}`}>{pct(v ?? null, lang)}</span>;
+
   return (
     <main className="page">
-      <section className="split">
-        <div className="head">
-          <h1>
-            {story && peak !== null && shelfEnd !== null
-              ? t.radar.headline(times(peak, t, lang), story.start.slice(0, 4), Math.round(shelfEnd - 100))
-              : t.radar.headlineFallback}
-          </h1>
-          <p className="lead">{t.radar.lead(radar.commodities.reduce((n, c) => n + c.exposed_products, 0).toLocaleString(lang))}</p>
-          <SearchForm lang={lang} t={t} />
-          <p className="fine">{t.radar.tryIt}</p>
-        </div>
+      <section className="head">
+        <h1>
+          {story && peak !== null && shelfEnd !== null
+            ? t.radar.headline(times(peak, t, lang), story.start.slice(0, 4), Math.round(shelfEnd - 100))
+            : t.radar.headlineFallback}
+        </h1>
+        <p className="lead">{t.radar.lead(links.toLocaleString(lang))}</p>
+      </section>
 
+      <section className="kpis" aria-label={t.radar.pricesTitleBare}>
+        {cocoa && (
+          <Link className="kpi" href={path(lang, "/scenario?commodity=cocoa")}>
+            <span className="kpi-label">{t.radar.kpiCocoa}</span>
+            <span className="kpi-value">{euro(cocoa.price.value, lang)}<small>{perUnit(cocoa.price.unit)}</small></span>
+            <span className="kpi-foot">{delta(cocoa.price.change_12m_pct)}{t.radar.months12}</span>
+          </Link>
+        )}
+        {cocoa && (
+          <div className="kpi">
+            <span className="kpi-label">{t.radar.kpiShelf}</span>
+            <span className="kpi-value">{pct(cocoa.retail.change_12m_pct, lang)}</span>
+            <span className="kpi-foot">{t.radar.months12}, Eurostat</span>
+          </div>
+        )}
+        <Link className="kpi" href={path(lang, "/search")}>
+          <span className="kpi-label">{t.radar.kpiLinks}</span>
+          <span className="kpi-value">{links.toLocaleString(lang)}</span>
+          <span className="kpi-foot">{t.radar.kpiLinksFoot}</span>
+        </Link>
+        {worstHarvest && (
+          <Link className="kpi" href={path(lang, "/risk")}>
+            <span className="kpi-label">{t.radar.kpiHarvest}</span>
+            <span className={`kpi-value ${worstHarvest.bad_harvest_probability >= 0.5 ? "up" : ""}`}>{Math.round(worstHarvest.bad_harvest_probability * 100)}%</span>
+            <span className="kpi-foot">{t.radar.kpiHarvestFoot(worstHarvest.name, worstHarvest.year)}</span>
+          </Link>
+        )}
+      </section>
+
+      <section className="dash">
         <div className="panel" aria-label={t.radar.worldCocoa}>
           <div className="panel-head">
             <h3>{story ? t.radar.chartTitle(monthLabel(story.start, false, lang)) : t.radar.chartIndex}</h3>
@@ -100,54 +136,6 @@ export default async function Radar(props: PageProps<"/[lang]">) {
             <p className="empty">{t.radar.noData}</p>
           )}
         </div>
-      </section>
-
-      <section className="stack" aria-labelledby="tags-title">
-        <div className="spread">
-          <h2 id="tags-title">{radar.as_of ? t.radar.pricesTitle(monthLabel(radar.as_of, false, lang)) : t.radar.pricesTitleBare}</h2>
-          <span className="small muted">{t.radar.openTag}</span>
-        </div>
-        <div className="tags">
-          {radar.commodities.map((c) => <ShelfTag key={c.id} c={c} t={t} lang={lang} />)}
-        </div>
-      </section>
-
-      <section className="cols">
-        <div className="panel">
-          <div className="panel-head">
-            <h3>{t.radar.followed}</h3>
-            <span className="fine">{t.radar.last12}</span>
-          </div>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th>{t.radar.commodity}</th><th className="r">{t.radar.world}</th><th className="r">{t.radar.shelf}</th><th>{t.radar.model}</th></tr>
-              </thead>
-              <tbody>
-                {radar.commodities.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <Link href={path(lang, `/scenario?commodity=${c.id}`)} className="row" style={{ gap: 8 }}>
-                        <span className="swatch" style={{ background: `var(--${c.id})` }} />
-                        {commodityName(lang, c.id, c.name)}
-                      </Link>
-                      <span className="sub">{c.retail.label}</span>
-                    </td>
-                    <td className={`r delta ${(c.price.change_12m_pct ?? 0) > 0 ? "up" : "down"}`}>{pct(c.price.change_12m_pct, lang)}</td>
-                    <td className={`r delta ${(c.retail.change_12m_pct ?? 0) > 0 ? "up" : "down"}`}>{pct(c.retail.change_12m_pct, lang)}</td>
-                    <td>
-                      {c.price_model_reliable
-                        ? <span className="pill pill-down">{t.radar.tested}</span>
-                        : <span className="pill">{t.radar.exposureOnly}</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="fine">{t.radar.testedNote}</p>
-        </div>
-
         <div className="stack">
           {cocoa?.supply_risk && (
             <Link className="panel" href={path(lang, "/risk")}>
@@ -179,6 +167,66 @@ export default async function Radar(props: PageProps<"/[lang]">) {
             <p className="muted">{t.radar.askBody}</p>
           </Link>
         </div>
+      </section>
+
+      <section className="stack" aria-labelledby="tags-title">
+        <div className="spread">
+          <h2 id="tags-title">{radar.as_of ? t.radar.pricesTitle(monthLabel(radar.as_of, false, lang)) : t.radar.pricesTitleBare}</h2>
+          <span className="small muted">{t.radar.openTag}</span>
+        </div>
+        <div className="panel">
+          <div className="table-wrap">
+            <table className="market">
+              <thead>
+                <tr>
+                  <th>{t.radar.commodity}</th><th className="r">{t.radar.price}</th><th className="r">{t.radar.months12}</th>
+                  <th className="hide-sm">{t.radar.months24}</th><th className="r hide-sm">{t.radar.products}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {radar.commodities.map((c) => <MarketRow key={c.id} c={c} t={t} lang={lang} />)}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="cols">
+        <div className="panel">
+          <div className="panel-head">
+            <h3>{t.radar.followed}</h3>
+            <span className="fine">{t.radar.last12}</span>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr><th>{t.radar.commodity}</th><th className="r">{t.radar.world}</th><th className="r">{t.radar.shelf}</th><th>{t.radar.model}</th></tr>
+              </thead>
+              <tbody>
+                {radar.commodities.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <Link href={path(lang, `/scenario?commodity=${c.id}`)} className="row" style={{ gap: 8 }}>
+                        <span className="swatch" style={{ background: `var(--${c.id})` }} />
+                        {commodityName(lang, c.id, c.name)}
+                      </Link>
+                      <span className="sub">{c.retail.label}</span>
+                    </td>
+                    <td className={`r delta ${direction(c.price.change_12m_pct)}`}>{pct(c.price.change_12m_pct, lang)}</td>
+                    <td className={`r delta ${direction(c.retail.change_12m_pct)}`}>{pct(c.retail.change_12m_pct, lang)}</td>
+                    <td>
+                      {c.price_model_reliable
+                        ? <span className="pill pill-down">{t.radar.tested}</span>
+                        : <span className="pill">{t.radar.exposureOnly}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="fine">{t.radar.testedNote}</p>
+        </div>
+
       </section>
     </main>
   );
