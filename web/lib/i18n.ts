@@ -83,7 +83,7 @@ const en = {
     rise: "rises", fall: "falls", now: "now",
     pathName: "Cumulative shelf-price change",
     typical: (name: string, pct: string) => `Typical ${name} content in this category: ${pct}%. Each product below is scaled by its own content.`,
-    unreliable: (name: string) => `Our price model for ${name} did not beat simple baselines on 2024–2026 data, so we show which products contain it, but no price estimate. That is a finding, not a gap: ${name} is a small share of what these products cost.`,
+    unreliable: (name: string) => `Our price model for ${name} did not beat simple baselines on 2024–2026 data, so we show which products contain it, but no price estimate. That is a finding, not a gap: other costs (energy, wages, the other ingredients) move these shelf prices more than the world price of this commodity.`,
     backtestTitle: "Would the model have seen 2024 coming?", backtestRange: (to: string) => `Dec 2023 = 100, to ${to}`,
     worldPrice: (name: string) => `World ${name} price`, shelfActual: "Shelf price, actual", shelfModel: "Shelf price, our model",
     backtestText: (model: string, actual: string, verdict: BacktestVerdict) => `Trained only on 2015–2023, then run month by month with the real world prices. It predicted ${model} against an actual ${actual}: ${{
@@ -221,7 +221,7 @@ const es: Dictionary = {
     rise: "sube", fall: "baja", now: "hoy",
     pathName: "Cambio acumulado del precio en el lineal",
     typical: (name, pct) => `Contenido típico de ${name} en esta categoría: ${pct}%. Cada producto de abajo se ajusta según su propio contenido.`,
-    unreliable: (name) => `Nuestro modelo de precios para ${name} no superó a las referencias simples con datos de 2024–2026, así que mostramos qué productos lo contienen, pero sin estimar el precio. Es un hallazgo, no un hueco: ${name} pesa poco en el coste de estos productos.`,
+    unreliable: (name) => `Nuestro modelo de precios para ${name} no superó a las referencias simples con datos de 2024–2026, así que mostramos qué productos lo contienen, pero sin estimar el precio. Es un hallazgo, no un hueco: otros costes (energía, salarios, el resto de ingredientes) mueven estos precios de lineal más que el precio mundial de esta materia prima.`,
     backtestTitle: "¿Habría visto venir el modelo 2024?", backtestRange: (to) => `Dic 2023 = 100, hasta ${to}`,
     worldPrice: (name) => `Precio mundial (${name})`, shelfActual: "Precio en el lineal, real", shelfModel: "Precio en el lineal, nuestro modelo",
     backtestText: (model, actual, verdict) => `Entrenado solo con 2015–2023 y después ejecutado mes a mes con los precios mundiales reales. Predijo ${model} frente a un ${actual} real: ${{
