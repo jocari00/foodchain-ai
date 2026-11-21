@@ -11,7 +11,7 @@ closed before 24 Nov (issue on board #60).
 |---|---|---|---|
 | 02 | Networking | 🟡 | Fargate VPC (below); all traffic is HTTPS |
 | 03 | Security | 🟡 | Encryption, secrets, segmentation (below) |
-| 04 | Authentication & authorization | 🟡 | Least privilege only up to LabRole; the watchlist has no user auth (below) |
+| 04 | Authentication & authorization | ✅ | Cognito login (OAuth2 + PKCE, JWT checked by the API); least privilege limited to LabRole (below) |
 | 05 | Cloud services I: VPC, IAM, security groups, compute, load balancing | 🟡 | VPC + SG for Fargate; serverless instead of EC2/ALB |
 | 06 | Cloud services II: S3, databases, serverless, Step Functions, EventBridge, SQS, SNS, API Gateway | ✅ | Almost every service in the session |
 | 10–11 | Data processing: pipelines, data lake, governance zones, catalog, Parquet, batch vs streaming | ✅ | S3 data lake, Glue catalog, Athena, Parquet |
@@ -39,8 +39,13 @@ closed before 24 Nov (issue on board #60).
 - **Gap (documented):** the function URLs are public, with no WAF. AWS WAF can't attach to function URLs, and CloudFront and API Gateway in front are outside our Learner Lab setup.
 
 ### 04 Authentication and authorization
+- **Users: OAuth2 + JWT with Cognito** (#100–#106, tested end to end on AWS on 21 Nov):
+  - a user pool with e-mail sign-up and verification, and the **hosted login** page;
+  - a public app client using the **authorization-code flow with PKCE**; the web keeps the **ID token in an httpOnly cookie**;
+  - the API validates the **JWT** (signature against the pool's JWKS, issuer, audience, expiry, `token_use`, verified e-mail) in `api/auth.py`;
+  - **authorization:** each user only sees and deletes their own watches (subscriber = the token's e-mail);
+  - redirects after login are restricted to same-site paths.
 - **Least privilege, limited by the lab:** we may not create IAM roles, so every service uses the pre-created **LabRole**, which is broader than least privilege. We compensate with **resource policies**: EventBridge invokes Lambda via `AWS::Lambda::Permission`, and the ECR repositories allow Lambda pulls only. An infra test fails if any IAM resource appears in a template.
-- **Gap (documented):** the watchlist endpoints have **no user authentication**: anyone with the API URL can list or delete a subscriber's watches. Outside the lab: **Cognito user pools + JWT (OAuth2)** on API Gateway, or a signed unsubscribe link. Cognito and custom IAM roles are not available to us.
 
 ### 05 Cloud services I: VPC, IAM, security groups, compute, load balancing, auto scaling
 - **VPC, security groups:** see 02.
@@ -82,7 +87,7 @@ closed before 24 Nov (issue on board #60).
 - **Now:** CloudWatch **logs** for every Lambda and the Fargate task (1-week retention); **alarms** on Lambda errors, failed refreshes and the DLQ, with SNS actions; dashboard **`FoodChainAI`** (invocations, errors, p90 duration); `infra/status.sh` (state, image, URL, latest errors).
 - **Golden signals / RED** (rate, errors, duration) and **USE (saturation):** the `FoodChainAI` dashboard shows request rate, error %, **p95** duration, throttles, and **account concurrency against the Learner Lab limit of 10** (#94).
 - **Logs → metrics:** the agent writes one JSON line per tool call, answer and LLM failure (no user text). **Metric filters** turn them into `AgentToolCalls` (per tool), `AgentAnswers`, `AgentAnswerMs` and `LlmErrors`, with an alarm. There are **4 saved Logs Insights queries**. Verified in the lab on 20 Nov: the metrics appear after one agent question, and the "Agent tool usage" query returns rows.
-- **Tracing:** **X-Ray** active tracing is enabled on the API Lambda in code, but **Learner Lab blocks X-Ray**: even the console role gets `AccessDenied` on `xray:GetTraceSummaries`, so no traces can be recorded or read. This is documented as a lab limitation (like Bedrock and Cognito). Logs Insights over `@duration` / `@initDuration` covers request timing and cold starts instead.
+- **Tracing:** **X-Ray** active tracing is enabled on the API Lambda in code, but **Learner Lab blocks X-Ray**: even the console role gets `AccessDenied` on `xray:GetTraceSummaries`, so no traces can be recorded or read. This is documented as a lab limitation (like Bedrock). Logs Insights over `@duration` / `@initDuration` covers request timing and cold starts instead.
 - **CloudTrail:** the lab account's trail records management events. We query our own data with **Athena**, the same pattern as the session's CloudTrail + Athena example.
 
 ### 15 Infrastructure as code
@@ -93,11 +98,11 @@ closed before 24 Nov (issue on board #60).
 
 ### 16 GitOps
 - **Now:** a mono-repo (infra + app + models), PR-based workflow with review, squash merges, branch-per-issue, and coordination board #60.
-- 🔨 **CI with GitHub Actions** (as in Lab 5.3): on every PR run the Python tests, infra template tests, `cdk synth`, web lint and build, and **Trivy** (IaC misconfigurations, secrets, vulnerable dependencies).
+- 🔨 **CI with GitHub Actions** (#104, as in Lab 5.3; it hasn't run on GitHub yet): on every PR run the Python tests, infra template tests, `cdk synth`, web lint and build, and **Trivy** (IaC misconfigurations, secrets, vulnerable dependencies).
 - **CD:** ➖ automatic deployment from GitHub isn't possible. Learner Lab credentials expire every session and can't be stored as long-lived secrets. Deployment stays a one-command manual step (`infra/deploy.sh`).
 
 ### 17 SageMaker
-- **Training jobs:** launchers for **C1 linker** (#66) and **C7 Ingredient BERT** (#69) with CPU-only instances, a runtime cap, LabRole and no spot. The C7 job is being run in Bosco's lab; the first try failed on library versions, fixed in #87.
+- **Training jobs:** launchers for **C1 linker** (#66) and **C7 Ingredient BERT** (#69) with CPU-only instances, a runtime cap, LabRole and no spot. **C7 was trained on AWS** in Bosco's lab: the first try failed on library versions (fixed in #87), the retry completed in 34 min (top-1 28.2% vs 15.1% for the best baseline).
 - **Deployment:** ➖ no SageMaker endpoints. They are always on, which breaks our pay-per-use rule and costs lab credit. Models are served from S3 by the API Lambda.
 - **Monitoring:** model quality is checked offline against baselines (`docs/RESULTS.md`).
 
@@ -106,8 +111,8 @@ closed before 24 Nov (issue on board #60).
 - **Agents:** the C10 agent plans and calls **9 tools** (all the models with an endpoint): the Bedrock Agents pattern, written in Python.
 - **Grounding instead of RAG:** answers must come from tool results, so numbers can be traced; the UI shows every tool call.
 - **Guardrails:** system-prompt rules: no price forecasts, say when a model isn't reliable, the Copilot caveats, refuse off-topic questions, answer in the user's language.
-- **Evaluation:** a scripted question set with automatic checks (tools used, content, language), compared with the same LLM without tools. Task success: **97%** (30 questions, of which 6 are new).
-- **Monitoring:** 🔨 tool-call metrics from the agent's logs (see 14).
+- **Evaluation:** a scripted question set with automatic checks (tools used, content, language), compared with the same LLM without tools. Task success: **97% (29/30)**. Not a held-out score: 24 of the questions were used during development; the 6 new ones all pass.
+- **Monitoring:** tool-call, answer-time and LLM-error metrics from the agent's logs, with an alarm (#94, see 14).
 
 ### Lab 1 (Learner Lab)
 The whole system runs in AWS Academy Learner Lab (`us-east-1`, LabRole, budget panel), deployed into **two accounts** from the same repo.
@@ -115,7 +120,7 @@ The whole system runs in AWS Academy Learner Lab (`us-east-1`, LabRole, budget p
 ## Gaps being closed before 24 Nov
 | Gap | Session | Owner | Issue |
 |---|---|---|---|
-| GitHub Actions CI + Trivy SAST | 16 | Pol | #90 |
+| GitHub Actions CI + Trivy SAST | 16 | Pol | #90 → PR #104 (waiting to run on GitHub) |
 | ~~RED dashboard, metric filters, Logs Insights queries~~ ✅ done (#94); X-Ray blocked by the lab | 14 | Jordi | #91 |
-| Fargate refresh retries + Hugging Face token | 06, 11 | Martí | #88 |
-| SageMaker C7 run evidence | 17 | Bosco | #87 |
+| Fargate refresh retries + Hugging Face token | 06, 11 | Martí | #88 → merged (#93), AWS rerun in progress |
+| ~~SageMaker C7 run evidence~~ ✅ done (34 min on AWS) | 17 | Bosco | #87, #95 |
