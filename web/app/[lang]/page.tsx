@@ -28,6 +28,9 @@ function rebased(world: MonthValue[], shelf: MonthValue[], lang: Locale) {
   };
 }
 
+// "up" (red) for a rise, "down" (green) for a fall, nothing for no change or a missing value.
+const direction = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
+
 // One row per commodity: world price, change over 12 months, the last two years as a sparkline, and how many Spanish
 // products contain it. The whole row opens that commodity's price-shock scenario.
 function MarketRow({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Locale }) {
@@ -42,7 +45,7 @@ function MarketRow({ c, t, lang }: { c: RadarCommodity; t: Dictionary; lang: Loc
         </Link>
       </td>
       <td className="r market-price">{euro(c.price.value, lang)}<small>{perUnit(c.price.unit)}</small></td>
-      <td className={`r delta ${(change ?? 0) > 0 ? "up" : "down"}`}>{pct(change, lang)}</td>
+      <td className={`r delta ${direction(change)}`}>{pct(change, lang)}</td>
       <td className="hide-sm spark-cell"><div className="spark"><Sparkline values={c.price.history.slice(-24).map((m) => m.value)} color={`var(--${c.id})`} height={28} /></div></td>
       <td className="r hide-sm">{c.exposed_products.toLocaleString(lang)}</td>
     </tr>
@@ -62,7 +65,7 @@ export default async function Radar(props: PageProps<"/[lang]">) {
 
   const links = radar.commodities.reduce((n, c) => n + c.exposed_products, 0);
   const worstHarvest = cocoa?.supply_risk ? [...cocoa.supply_risk].sort((a, b) => b.bad_harvest_probability - a.bad_harvest_probability)[0] : null;
-  const delta = (v: number | null | undefined) => <span className={`delta ${(v ?? 0) > 0 ? "up" : "down"}`}>{pct(v ?? null, lang)}</span>;
+  const delta = (v: number | null | undefined) => <span className={`delta ${direction(v)}`}>{pct(v ?? null, lang)}</span>;
 
   return (
     <main className="page">
@@ -209,8 +212,8 @@ export default async function Radar(props: PageProps<"/[lang]">) {
                       </Link>
                       <span className="sub">{c.retail.label}</span>
                     </td>
-                    <td className={`r delta ${(c.price.change_12m_pct ?? 0) > 0 ? "up" : "down"}`}>{pct(c.price.change_12m_pct, lang)}</td>
-                    <td className={`r delta ${(c.retail.change_12m_pct ?? 0) > 0 ? "up" : "down"}`}>{pct(c.retail.change_12m_pct, lang)}</td>
+                    <td className={`r delta ${direction(c.price.change_12m_pct)}`}>{pct(c.price.change_12m_pct, lang)}</td>
+                    <td className={`r delta ${direction(c.retail.change_12m_pct)}`}>{pct(c.retail.change_12m_pct, lang)}</td>
                     <td>
                       {c.price_model_reliable
                         ? <span className="pill pill-down">{t.radar.tested}</span>
