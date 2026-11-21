@@ -21,7 +21,7 @@ Drawn from main at `1dd81a8` (20 Nov 2026). Costs and evidence: [CLOUD_REPORT.md
    puts one message per alert on an SQS queue. Another Lambda sends them through SNS; a message that fails 3 times
    goes to a dead-letter queue, which raises an alarm.
 5. **Operations.** CloudWatch keeps the logs, an error alarm per function and a dashboard. Glue and Athena give SQL
-   over the data lake. SageMaker training jobs (CPU) can be launched from a laptop and write the model to S3 (launchers exist for C1 and C7); the final models were trained locally on CPU.
+   over the data lake. SageMaker training jobs (CPU) are launched from a laptop and write the model to S3: C7 Ingredient BERT was trained this way (20 Nov, 34 min, ~$0.12); the other models were trained locally on CPU.
 6. **Deploy.** From a laptop with fresh lab credentials: CDK writes the CloudFormation templates, the images are
    pushed to ECR, the data is uploaded to S3, and CloudFormation deploys the five stacks in order.
 
@@ -211,8 +211,60 @@ flowchart LR
   why images are built and pushed by script and referenced by tag.
 - The same command deployed the full system into a second teammate's lab on 20 Nov with no manual fixes (the
   reproducibility check). `infra/teardown.sh` removes everything, bucket last.
-- SageMaker launchers exist for the C1 linker and C7 Ingredient BERT. Training jobs are not part of a stack: they
+- SageMaker launchers exist for the C1 linker and C7 Ingredient BERT; the C7 job ran on 20 Nov in the second lab (ml.c5.xlarge, 10 epochs, 2,022 billable seconds, ~$0.12, top-1 28.2% vs 15.1% for the best baseline). Training jobs are not part of a stack: they
   are started on demand from a laptop and stop by themselves.
+
+## AWS services used
+
+| AWS service | What it is | What it does in FoodChain AI |
+|---|---|---|
+| **Amazon S3** | Object storage for files of any size | The **data lake**: every data table (products, ingredients, prices, exposure) and trained model, in `raw/`, `clean/`, `features/`, `models/`. New data lands in `staging/` and is published only after checks. Private, encrypted, HTTPS-only |
+| **AWS Lambda** | Runs code on demand, billed per request; nothing runs while idle | The **website** (Next.js) and the **API** (FastAPI with the models and the AI agent), plus the small jobs: monthly price download, price-refresh steps, watchlist alert checker and sender |
+| **Lambda function URLs** | A public HTTPS address for a Lambda | The public links of the website and the API, instead of CloudFront or API Gateway |
+| **Amazon ECR** | Private registry for container images | Stores the 4 images (`foodchain-api`, `-web`, `-ingest`, `-off`) that Lambda and Fargate run |
+| **Amazon EventBridge** | Scheduler and event router | Starts jobs on a timer (monthly prices on the 20th at 06:00 UTC; weekly products on Mondays) and reacts to events: a successful price refresh triggers the watchlist alerts |
+| **AWS Step Functions** | Multi-step workflows with retries and branching | The **validated price refresh**: download → validate → publish only if valid; otherwise the old data stays live and an alert goes out (22 s on 20 Nov) |
+| **Amazon ECS on Fargate** | Runs a container without servers, paid only while it runs | The **weekly product refresh**: reads the Spanish rows of the 7.9 GB Open Food Facts dump, too long for Lambda's 15-minute limit |
+| **Amazon VPC + security group** | A private network and its firewall rules | A small network for the Fargate task: 2 public subnets, **no NAT gateway** (hourly cost avoided), outbound-only traffic |
+| **Amazon DynamoDB** | Key-value database, billed per request | The **watchlists** (who watches which commodity); $0 while idle, entries can expire on their own |
+| **Amazon SQS** | Message queue | The **alerts to send**, one message each; after 3 failed tries a message goes to a **dead-letter queue**, so no alert is silently lost |
+| **Amazon SNS** | Notifications (e-mail and more) | **Alerts to the team** (a price refresh rejected, alerts stuck) and to users (watchlist alerts) |
+| **Amazon CloudWatch** | Logs, metrics, alarms, dashboards | All logs; an error **alarm** per function; the `FoodChainAI` **dashboard** with golden signals (#94); log **metric filters** for the agent (tool calls, answers, answer time, LLM errors); saved Logs Insights queries |
+| **AWS X-Ray** | Traces a request across services | Tracing is on for the API Lambda (#94), but Learner Lab denies reading traces: documented as a lab limitation |
+| **AWS Glue Data Catalog** | Catalog of tables over files in S3 | A crawler registers the data-lake tables so they can be queried with SQL |
+| **Amazon Athena** | SQL directly on files in S3, paid per data scanned | Ad-hoc analysis of the data lake, capped at 1 GB scanned per query |
+| **AWS Secrets Manager** | Secure storage for passwords and API keys | The **LLM API keys** (Groq, Gemini), read by the API at run time, never in code |
+| **Amazon SageMaker** | Managed machine-learning training and hosting | **Training jobs** on CPU: C7 Ingredient BERT trained in 34 min for ~$0.12 (20 Nov). No always-on endpoints, on purpose |
+| **AWS CloudFormation** | Creates and updates resources from a template | Deploys the **5 stacks** (Data, App, Pipeline, Alerts, Refresh) in order; one script tears them down |
+| **AWS CDK** | Writes CloudFormation templates in Python | The whole infrastructure as Python code in `infra/stacks/`, **without bootstrap** (the lab blocks the roles bootstrap creates) |
+| **AWS IAM (LabRole)** | Permissions: who may do what | Every resource uses the lab's single pre-made role, **LabRole**; Learner Lab forbids creating roles |
+
+**Not used, and why:** Bedrock, Amplify, CloudFront and Cognito are not available in Learner Lab (so: an external
+LLM, a website on Lambda, function URLs, and no login on the API, a known limitation). EC2, RDS, NAT gateways and
+SageMaker endpoints are always on, which breaks the pay-per-use rule.
+
+## Evidence: the second lab on 20 Nov
+
+Screenshots from the reproducibility deploy in Bosco's Learner Lab (account details cropped out).
+
+**All five stacks deployed by `infra/deploy.sh`** (CloudFormation; the sixth stack is Learner Lab's own):
+
+![CloudFormation: the five FoodChain stacks in CREATE_COMPLETE](figures/cloud/cloudformation-stacks.png)
+
+**C7 Ingredient BERT trained as a SageMaker job:** the first try failed on library versions (2 minutes,
+fixed in #87), the retry completed in 34 minutes (top-1 28.2% vs 15.1% for the best baseline):
+
+![SageMaker: the failed first try and the completed training job](figures/cloud/sagemaker-training-jobs.png)
+
+**CloudWatch dashboard `FoodChainAI`:** invocations, errors and p90 duration of the three FoodChainApp Lambdas
+during the checks (the version before #94, which added the RED / golden-signals dashboard):
+
+![CloudWatch dashboard FoodChainAI](figures/cloud/cloudwatch-dashboard.png)
+
+**The live site** (final version, `/en/scenario`): cocoa +40% → +2.4% on the Spanish chocolate shelf after 12 months,
+and the 2024 backtest (trained on 2015–2023 only: +14.5% predicted vs +30.7% actual):
+
+![Live site: the cocoa +40% scenario and the 2024 backtest](figures/cloud/live-site-scenario.png)
 
 ## Resources per stack
 

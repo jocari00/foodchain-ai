@@ -23,6 +23,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Not for API routes, Next.js internals or files with an extension (favicon.ico, images).
-  matcher: ["/((?!api|_next|.*\\..*).*)"],
+  // Not for API routes, the login routes (/auth/*), Next.js internals or files with an extension (favicon.ico).
+  matcher: ["/((?!api|auth|_next|.*\\..*).*)"],
 };

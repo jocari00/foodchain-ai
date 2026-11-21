@@ -87,3 +87,99 @@ def test_staging_paths_follow_data_dir(monkeypatch):
     monkeypatch.setenv("DATA_DIR", "s3://bucket")
     assert off_refresh.staged("r1", "clean/off_spain") == "s3://bucket/staging/off-r1/clean/off_spain.parquet"
     assert off_refresh.live("features/exposure") == "s3://bucket/features/exposure.parquet"
+
+
+# --- #88: Hugging Face token + retries ------------------------------------------------------------------------
+
+import duckdb  # noqa: E402
+
+
+def test_retries_429_with_backoff_then_succeeds():
+    calls, waits = [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) <= 2:
+            raise duckdb.HTTPException("HTTP Error: HTTP GET error on 'hf://…' (HTTP 429 Too Many Requests)")
+        return "ok"
+    assert off_refresh.with_retries(flaky, sleep=waits.append) == "ok"
+    assert len(calls) == 3 and waits == [30, 60]
+
+
+def test_gives_up_after_five_attempts_and_other_errors_fail_at_once():
+    waits = []
+
+    def always_429():
+        raise duckdb.HTTPException("HTTP 429 Too Many Requests")
+    with pytest.raises(duckdb.HTTPException):
+        off_refresh.with_retries(always_429, sleep=waits.append)
+    assert waits == [30, 60, 120, 240]  # 5 attempts, waits capped at 8 min
+
+    def broken_query():
+        raise duckdb.IOException("No files found that match the pattern")
+    waits.clear()
+    with pytest.raises(duckdb.IOException):
+        off_refresh.with_retries(broken_query, sleep=waits.append)
+    assert waits == []
+
+
+def test_main_fails_clearly_with_exit_2_and_publishes_nothing(data_dir, monkeypatch, capsys):
+    def rate_limited(run_id):
+        raise duckdb.HTTPException("HTTP 429 Too Many Requests")
+    monkeypatch.setattr(off_refresh, "run_steps", rate_limited)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    assert off_refresh.main("t9") == 2
+    err = capsys.readouterr().err
+    assert "nothing published" in err and "token" in err
+    assert not (data_dir / "clean").exists()
+
+
+def test_source_prefers_off_source_then_token_then_public_url(monkeypatch):
+    monkeypatch.setenv("OFF_SOURCE", "/tmp/food.parquet")
+    assert off_refresh.source() == "/tmp/food.parquet"
+    monkeypatch.delenv("OFF_SOURCE")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("LLM_SECRET_NAME", raising=False)
+    assert off_refresh.source() == off_refresh.OFF_URL  # anonymous
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    assert off_refresh.source() == off_refresh.OFF_HF
+
+
+def test_token_from_the_secrets_manager_secret(monkeypatch):
+    import json
+    import sys
+    import types
+
+    class FakeClient:
+        def get_secret_value(self, SecretId):
+            assert SecretId == "foodchain/llm-api-keys"
+            return {"SecretString": json.dumps({"GROQ_API_KEY": "x", "HF_TOKEN": "hf_from_secret"})}
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: FakeClient()))
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setenv("LLM_SECRET_NAME", "foodchain/llm-api-keys")
+    assert off_refresh.hf_token() == "hf_from_secret"
+
+
+def test_storage_connection_gets_a_huggingface_secret_only_with_a_token(monkeypatch):
+    import storage
+    monkeypatch.setenv("DATA_DIR", "./data")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    assert storage.connect().sql("SELECT count(*) FROM duckdb_secrets() WHERE type = 'huggingface'").fetchone()[0] == 0
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    assert storage.connect().sql("SELECT count(*) FROM duckdb_secrets() WHERE type = 'huggingface'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("message, retried", [
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 429 Too Many Requests)", True),
+    ("HTTP Error: HTTP GET error on 'https://…' (HTTP 503 Service Unavailable)", True),
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 404 Not Found)", False),
+    ("HTTP Error: HTTP GET error on 'hf://…' (HTTP 403 Forbidden)", False),
+])
+def test_only_429_and_5xx_are_retried(message, retried):
+    waits = []
+
+    def fail():
+        raise duckdb.HTTPException(message)
+    with pytest.raises(duckdb.HTTPException):
+        off_refresh.with_retries(fail, sleep=waits.append)
+    assert (waits == [30, 60, 120, 240]) is retried and (waits == []) is (not retried)

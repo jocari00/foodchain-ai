@@ -93,3 +93,22 @@ def test_observability_per_course_session_14():
     for needle in ("p95", "ConcurrentExecutions", "Learner Lab limit", "100 * eapi / iapi"):
         assert needle in body, needle
     t.resource_count_is("AWS::IAM::Policy", 0)
+
+
+def test_cognito_login_without_iam_or_cycles():
+    """Watchlist login (#100): a user pool with e-mail sign-up, a hosted domain, a public PKCE client whose callback is
+    the web function URL, and the ids in a secret the API reads at runtime (an env var would be a dependency cycle)."""
+    t = template()
+    t.has_resource_properties("AWS::Cognito::UserPool", {"UsernameAttributes": ["email"], "AutoVerifiedAttributes": ["email"]})
+    t.resource_count_is("AWS::Cognito::UserPoolDomain", 1)
+    client = next(iter(t.find_resources("AWS::Cognito::UserPoolClient").values()))["Properties"]
+    assert client["GenerateSecret"] is False and client["AllowedOAuthFlows"] == ["code"]
+    assert set(client["AllowedOAuthScopes"]) == {"openid", "email"}
+    assert "auth/callback" in json.dumps(client["CallbackURLs"]) and "WebFunctionUrl" in json.dumps(client["CallbackURLs"])
+    secret = next(iter(t.find_resources("AWS::SecretsManager::Secret").values()))["Properties"]
+    assert secret["Name"] == "foodchain/auth-config"
+    api = next(f for f in t.find_resources("AWS::Lambda::Function").values()
+               if "AUTH_CONFIG_SECRET" in json.dumps(f["Properties"].get("Environment", {})))
+    assert api["Properties"]["Environment"]["Variables"]["AUTH_CONFIG_SECRET"] == "foodchain/auth-config"
+    t.resource_count_is("AWS::IAM::Role", 0)
+    t.resource_count_is("AWS::IAM::Policy", 0)

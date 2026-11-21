@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api import config, copilot, flavor, functions, i18n, products, radar, scenario, watchlist
+from api import auth_config, config, copilot, flavor, functions, i18n, products, radar, scenario, watchlist
 from api.agent import agent, llm
 from models.substitutes import finder
 
@@ -31,6 +31,12 @@ app.add_middleware(
 def health():
     """Used by the front end and the deploy platform to check the API is up."""
     return {"status": "ok"}
+
+
+@app.get("/auth/config")
+def get_auth_config():
+    """Where the web sends people to log in for the watchlist (Cognito hosted login). No secrets."""
+    return auth_config.public()
 
 
 @app.get("/hello")
