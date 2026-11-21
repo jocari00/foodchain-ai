@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { dictionary, isLocale, LOCALES, path } from "@/lib/i18n";
+import AuthLink from "./ui/auth-link";
 import LangSwitch from "./ui/lang-switch";
 import Ticker from "./ui/ticker";
 import "../globals.css";
@@ -51,6 +52,9 @@ export default async function RootLayout(props: LayoutProps<"/[lang]">) {
             </nav>
             <Suspense>
               <LangSwitch lang={lang} label={t.nav.language} />
+            </Suspense>
+            <Suspense>
+              <AuthLink lang={lang} />
             </Suspense>
           </div>
           <div className="ticker">

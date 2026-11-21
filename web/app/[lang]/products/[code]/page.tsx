@@ -4,11 +4,13 @@ import {
   getCommodities,
   getProduct,
   getProductExposure,
+  getMyWatches,
   getSubstitutes,
   pct,
   type Ingredient,
   type Substitutes,
 } from "@/lib/api";
+import { authConfig, currentUser } from "@/lib/auth";
 import { asLocale, commodityName, dictionary, path, type Dictionary, type Locale } from "@/lib/i18n";
 
 // One product: what it is made of, how exposed it is to each commodity, what a world price shock would do to its
@@ -65,6 +67,8 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
   const { code, lang: rawLang } = await props.params;
   const lang = asLocale(rawLang);
   const t = dictionary(lang).product;
+  const tw = dictionary(lang).watch;
+  const watchResult = (await props.searchParams).watch;
   const product = await getProduct(code, lang);
   if (!product) notFound();
   const [commodities, exposure] = await Promise.all([getCommodities(), getProductExposure(code, SHOCK, lang)]);
@@ -73,6 +77,9 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
   ).filter((a): a is { id: string; name: string; result: Substitutes } => a.result !== null && a.result.exposure_pct > 0);
 
   const exposed = exposure?.commodities ?? [];
+  const [login, user] = await Promise.all([authConfig(), currentUser()]);
+  const watches = user ? await getMyWatches(user.token) : [];
+  const here = path(lang, `/products/${code}`);
   const headline = exposed.find((c) => c.estimated_price_change_pct !== null) ?? null;
   const maxExposure = Math.max(1, ...exposed.map((c) => c.exposure_pct));
   const category = product.categories.at(-1) ?? null;
@@ -136,6 +143,44 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
                 ))}
               </div>
               <p className="fine">{t.contentNote}</p>
+            </div>
+          )}
+
+          {login.enabled && exposed.length > 0 && (
+            <div className="panel" id="watch">
+              <div className="panel-head">
+                <h3>{tw.title}</h3>
+              </div>
+              {watchResult === "added" && <p className="note">{tw.added}</p>}
+              {watchResult === "removed" && <p className="note">{tw.removed}</p>}
+              {watchResult === "error" && <p className="note">{tw.error}</p>}
+              {!user ? (
+                <div className="stack">
+                  <p className="small muted">{tw.login}</p>
+                  { }
+                  <a className="btn" style={{ alignSelf: "flex-start" }}
+                     href={`/auth/login?returnTo=${encodeURIComponent(here)}`}>{tw.loginButton}</a>
+                </div>
+              ) : (
+                exposed.map((c) => {
+                  const watching = watches.some((w) => w.commodity === c.commodity);
+                  const name = c.name.toLowerCase();
+                  return (
+                    <form key={c.commodity} className="watch-row" method="post" action="/api/watch">
+                      <input type="hidden" name="commodity" value={c.commodity} />
+                      <input type="hidden" name="threshold" value="10" />
+                      <input type="hidden" name="back" value={here} />
+                      <span className="small">{watching ? tw.watching(name) : tw.rule(name, 10)}</span>
+                      {watching ? (
+                        <button className="btn btn-quiet" name="action" value="remove">{tw.stop}</button>
+                      ) : (
+                        <button className="btn" name="action" value="add">{tw.watch}</button>
+                      )}
+                    </form>
+                  );
+                })
+              )}
+              <p className="fine">{tw.note}</p>
             </div>
           )}
         </div>

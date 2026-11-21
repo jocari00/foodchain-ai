@@ -6,7 +6,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY data/requirements-ingest.txt .
-RUN pip install --no-cache-dir -r requirements-ingest.txt
+RUN pip install --no-cache-dir -r requirements-ingest.txt boto3  # boto3: reads the HF token from Secrets Manager
 
 # DuckDB extensions installed at build time: httpfs reads the remote Parquet and S3, aws finds the task's credentials.
 RUN python -c "import duckdb; duckdb.sql('INSTALL httpfs; INSTALL aws')"
