@@ -59,7 +59,8 @@ export default async function CopilotPage(props: PageProps<"/[lang]/copilot">) {
       <section className="head">
         <Link prefetch={false} href={path(lang, `/products/${code}`)} className="small muted">{name}</Link>
         <h1>
-          {goal === "nutriscore" ? t.headlineHealthier(name) : goal === "exposure" ? t.headlineLess(name, commodity ?? t.commodityFallback)
+          {"error" in result ? t.headlineError(name) // no promise of a result when there is none (QA-55)
+            : goal === "nutriscore" ? t.headlineHealthier(name) : goal === "exposure" ? t.headlineLess(name, commodity ?? t.commodityFallback)
             : t.headlineBoth(name, commodity)}
         </h1>
         <nav className="row" aria-label={t.goal}>
