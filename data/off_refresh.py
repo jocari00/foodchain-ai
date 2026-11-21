@@ -14,8 +14,9 @@ Getting the 7.9 GB dump (#107). Streaming it through DuckDB from AWS failed: Hug
 addresses even with a token (DuckDB's HEAD requests don't carry it), and once with a UnicodeDecodeError. So:
 1. download it with huggingface_hub.hf_hub_download (sends the token on every request, handles HF's Xet storage)
    to local disk (OFF_DOWNLOAD_DIR, default /tmp/off; the task has 30 GB), retried on 429 / 5xx;
-2. after a successful download, keep a copy in the data lake as the mirror: ${DATA_DIR}/raw/off/food.parquet
-   (raw/ expires after 90 days). A failed mirror upload is logged, never fatal;
+2. once that dump has passed validation and been published, keep a copy in the data lake as the mirror:
+   ${DATA_DIR}/raw/off/food.parquet (raw/ expires after 90 days), so the mirror always holds the last GOOD dump
+   (a dump that validation refuses never replaces it). A failed mirror upload is logged, never fatal;
 3. if Hugging Face still fails, read that mirror instead (a slightly older dump), and say so in the log;
 4. with neither, the task fails with a clear message, publishes nothing and exits 2.
 The token comes from HF_TOKEN (locally, from .env) or the HF_TOKEN key of the Secrets Manager secret named by
@@ -145,14 +146,19 @@ def mirror_exists() -> bool:
     return bool(con.sql(f"SELECT * FROM glob('{mirror_path()}')").fetchall())
 
 
+# The dump downloaded in this run, if any: mirrored to S3 only after validation and publishing succeed.
+downloaded: str | None = None
+
+
 def fetch_dump(sleep=time.sleep) -> str:
     """Where off_spain reads the dump from: OFF_SOURCE, a fresh Hugging Face download, or the S3 mirror."""
+    global downloaded
+    downloaded = None
     if os.getenv("OFF_SOURCE"):
         return os.environ["OFF_SOURCE"]
     try:
-        local = download_from_hf(sleep=sleep)
-        upload_mirror(local)
-        return local
+        downloaded = download_from_hf(sleep=sleep)
+        return downloaded
     except Exception as e:  # noqa: BLE001 (HF refused or failed: try the mirror)
         print(f"Hugging Face download failed: {str(e)[:200]}", flush=True)
         if mirror_exists():
@@ -227,6 +233,8 @@ def publish(run_id: str):
 
 def main(run_id: str | None = None) -> int:
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + uuid.uuid4().hex[:6]  # unique per run
+    global downloaded
+    downloaded = None  # set by fetch_dump() during this run only
     start = time.time()
     try:
         run_steps(run_id)
@@ -239,6 +247,8 @@ def main(run_id: str | None = None) -> int:
         print("NOT PUBLISHED, the live tables are unchanged:\n  " + "\n  ".join(problems), file=sys.stderr, flush=True)
         return 1
     publish(run_id)
+    if downloaded:  # only a dump that passed validation becomes the fallback mirror
+        upload_mirror(downloaded)
     print(f"Refresh {run_id} finished in {(time.time() - start) / 60:.1f} min", flush=True)
     return 0
 

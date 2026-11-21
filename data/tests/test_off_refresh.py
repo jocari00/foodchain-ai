@@ -267,3 +267,35 @@ def test_only_429_and_5xx_are_retried(message, retried):
     with pytest.raises(duckdb.HTTPException):
         off_refresh.with_retries(fail, sleep=waits.append)
     assert (waits == [30, 60, 120, 240]) is retried and (waits == []) is (not retried)
+
+
+def test_mirror_is_updated_only_after_validation_passes(data_dir, monkeypatch):
+    mirrored = []
+    monkeypatch.setattr(off_refresh, "upload_mirror", mirrored.append)
+
+    def run_with_download(tables):
+        def run_steps(run_id):
+            off_refresh.downloaded = "/tmp/off/food.parquet"  # as fetch_dump() does after a download
+            fake_run(tables)(run_id)
+        return run_steps
+
+    # a dump that validation refuses (shrunk vs live) never becomes the mirror
+    big = pd.DataFrame({"code": [str(i) for i in range(100)], "ingredients": ["[]"] * 100,
+                        "categories_tags": [["a"]] * 100})
+    write(off_refresh.live("clean/off_spain"), big)
+    monkeypatch.setattr(off_refresh, "run_steps", run_with_download(GOOD))
+    assert off_refresh.main("t11") == 1
+    assert mirrored == []
+
+    # a dump that passes validation and gets published does
+    (data_dir / "clean" / "off_spain.parquet").unlink()
+    assert off_refresh.main("t12") == 0
+    assert mirrored == ["/tmp/off/food.parquet"]
+
+
+def test_fetch_dump_does_not_upload_the_mirror_itself(monkeypatch, data_dir):
+    monkeypatch.delenv("OFF_SOURCE", raising=False)
+    fake_hf(monkeypatch, ["ok"])
+    monkeypatch.setattr(off_refresh, "upload_mirror", lambda local: pytest.fail("mirror before validation"))
+    assert off_refresh.fetch_dump(sleep=lambda s: None) == "/tmp/off/food.parquet"
+    assert off_refresh.downloaded == "/tmp/off/food.parquet"
