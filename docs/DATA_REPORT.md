@@ -166,18 +166,18 @@ Products with an ingredient list: 52,604, of which 51,451 have a usable one (the
 
 | Commodity | Exposed products | ≥10% exposure | Median exposure | 90th pct | Share of exposure with a declared % |
 |---|---|---|---|---|---|
-| cocoa | 6,834 | 3,663 | 11.2% | 64.9% | 27% |
-| coffee | 912 | 692 | 100.0% | 100.0% | 47% |
-| sugar | 18,987 | 9,930 | 10.9% | 50.0% | 4% |
-| wheat | 10,747 | 8,524 | 38.9% | 78.6% | 20% |
-| sunflower_oil | 9,284 | 3,763 | 6.5% | 25.0% | 16% |
+| cocoa | 6,810 | 3,639 | 11.2% | 64.0% | 27% |
+| coffee | 903 | 683 | 100.0% | 100.0% | 47% |
+| sugar | 18,965 | 9,908 | 10.9% | 50.0% | 4% |
+| wheat | 10,702 | 8,479 | 38.5% | 77.1% | 20% |
+| sunflower_oil | 9,276 | 3,755 | 6.5% | 25.0% | 16% |
 
 Plausibility check: median cocoa exposure by category
 
 | Category | Products | Median cocoa exposure |
 |---|---|---|
-| Dark chocolate bars | 826 | 66.3% |
-| Milk chocolate bars | 377 | 22.1% |
+| Dark chocolate bars | 817 | 66.1% |
+| Milk chocolate bars | 376 | 22.0% |
 | Chocolate biscuits | 627 | 8.8% |
 | Cocoa-hazelnut spreads | 158 | 7.2% |
 

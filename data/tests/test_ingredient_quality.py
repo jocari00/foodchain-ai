@@ -107,3 +107,24 @@ def test_azucer_typo_links_to_sugar_but_starch_sugars_do_not():
     from commodity_rules import link
     assert link("azucer") == "sugar"
     assert link("jarabe de glucosa") is None and link("dextrosa") is None and link("Glukosesirup") is None
+
+
+def test_full_exposure_needs_a_pure_category_or_name():
+    """QA2-1: 100% is believable for spaghetti or a sugar bag, not for a candy or a jam with an incomplete list."""
+    from exposure import implausible_full
+    exp = pd.DataFrame({"code": ["pasta", "bag", "candy", "jam", "cafe", "bar100", "nesq"],
+                        "commodity": ["wheat", "sugar", "sugar", "sugar", "coffee", "cocoa", "cocoa"],
+                        "exposure_pct": [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]})
+    cats = pd.DataFrame({"code": ["pasta", "bag", "candy", "jam", "cafe", "bar100", "nesq"],
+                         "categories_tags": [["en:durum-wheat-spaghetti"], ["en:white-sugars"], ["en:candies"], None, [], ["en:dark-chocolates"], []],
+                         "name": ["Spaghetti", "Azúcar", "Spaghetti zing strawberry", "mermelada de calabaza", "Café en grano",
+                                  "Chocolate negro 100%", "Nesquik puro 100% cacao"]})
+    bad = implausible_full(exp, cats)
+    assert dict(zip(exp["code"], bad)) == {"pasta": False, "bag": False, "candy": True, "jam": True, "cafe": False,
+                                           "bar100": False, "nesq": False}
+
+
+def test_partial_exposure_is_never_flagged():
+    from exposure import implausible_full
+    exp = pd.DataFrame({"code": ["x"], "commodity": ["sugar"], "exposure_pct": [55.0]})
+    assert not implausible_full(exp, pd.DataFrame({"code": ["x"], "categories_tags": [[]], "name": ["Mermelada"]})).any()

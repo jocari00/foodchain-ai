@@ -31,6 +31,7 @@ def client(tmp_path, monkeypatch):
         ("84100000005", "Galletas Digestive", "Marca", "en:biscuits", "harina de trigo"),
         # last tag in French: the category shown must be the English one, which the taxonomy translates (QA-26)
         ("84100000006", "Crema de cacao", "Marca", ["en:cocoa-and-hazelnuts-spreads", "fr:pates-a-tartiner"], "azúcar"),
+        ("84100000007", "LUNGO DECAFFEINATODoux et léger", "Auchan", "en:coffees", "café"),
     ]
     values = ", ".join(
         f"('{c}', [{{'lang': 'es', 'text': '{n}'}}], '{b}', {tags(cat)}, "
@@ -85,3 +86,15 @@ def test_category_is_the_english_tag_not_the_last_one(client):
     results = client.get("/products/search", params={"q": "crema de cacao"}).json()["results"]
     assert results[0]["code"] == "84100000006"
     assert results[0]["category"] == "Cocoa and hazelnuts spreads"
+
+
+def test_glued_name_parts_are_split_but_camel_case_brands_are_not(client):
+    """QA2-4: OFF glued "DECAFFEINATO" and "Doux"."""
+    names = [r["name"] for r in client.get("/products/search", params={"q": "lungo"}).json()["results"]]
+    assert names == ["LUNGO DECAFFEINATO Doux et léger"]
+    from api import products as p
+    con = p.cursor()
+    sql = r"""SELECT regexp_replace(regexp_replace($t, '(\p{Lu}{2,})(\p{Lu}\p{Ll}{2,})', '\1 \2', 'g'),
+                                     '(\p{Ll}{4,})(\p{Lu}\p{Ll}{3,})', '\1 \2', 'g')"""
+    for kept in ["KitKat Chunky", "McVitie's Digestive", "PepsiCo"]:
+        assert con.execute(sql, {"t": kept}).fetchone()[0] == kept

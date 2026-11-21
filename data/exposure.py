@@ -19,6 +19,8 @@ Exposure (commodity-mapping skill), without double counting:
 Run from the repo root: python data/exposure.py
 """
 
+import re
+
 import pandas as pd
 
 import storage
@@ -35,7 +37,47 @@ MAX_DEPTH = 6  # OFF nesting is at most 4-5 levels deep
 
 # --- Junk filter (QA-33, QA-3): rules in data/ingredient_quality.py, shared with the product page ---------------
 MAX_BLOB_SHARE = 0.30   # unsplit paragraphs above this share: composition unknown, no exposure at all
+# A product can be 100% one commodity only if a category says it's that commodity in pure form (QA2-1): spaghetti is
+# 100% durum wheat, a sugar bag 100% sugar; a candy, a jam or a bonbon at 100% has an incomplete ingredient list.
+PURE_CATEGORY = {
+    "wheat": r"pasta|spaghetti|macaroni|noodle|flour|semolina|semola|couscous|bulgur|wheat|bran|seitan",
+    "sugar": r"(?:^|[:-])sugars?$|cane-sugar|beet-sugar|azucar|sucre",
+    "coffee": r"coffee|cafe",
+    "cocoa": r"cocoa-powder|cocoa-bean|cocoa-nib|cocoa-mass|cocoa-paste|cocoa-butter|cacao",
+    "sunflower_oil": r"sunflower|girasol",
+}
+# ...or the product's own name says so ("Azúcar blanco", "Café en grano", "Chocolate 99% cacao", "3 min Fusilli"),
+# for the many products whose category is missing.
+PURE_NAME = {
+    "wheat": r"pasta|spaghett|espaguet|macarr|fideo|fusilli|penne|tallar|tagliat|vermicel|lasa[gñ]|farfall|rigatoni|noodle|harina|flour|"
+             r"s[eé]mola|semoule|cous ?cous|bulgur|trigo|wheat|salvado",
+    "sugar": r"^\s*az[uú]car|\bsugar\b|^\s*sucre|panela",
+    "coffee": r"caf[eé]|coffee|espresso|ristretto|lungo|ar[aá]bica|robusta|c[aá]psula",
+    "cocoa": r"(?:cacao|cocoa|cacau).*(?:99|100) ?%|(?:99|100) ?%.*(?:cacao|cocoa|cacau)|cacao (?:puro|en polvo|desgrasado)|"
+             r"cocoa powder|puro 100|nibs|chocolate.*100 ?%|100 ?%.*chocolate",
+    "sunflower_oil": r"aceite.*girasol|sunflower oil|huile de tournesol",
+}
+FULL = 99.9
 NEGATION = r"\b(?:zero|sin|sans|free|senza|ohne)\b|\b0 ?%"   # "Cola ZERO AZÚCARES" is not 100% sugar
+
+
+def implausible_full(exposure: pd.DataFrame, categories: pd.DataFrame) -> pd.Series:
+    """True for exposure rows at ~100% whose product neither has a category nor a name saying it is that commodity
+    in pure form. categories: code, categories_tags (list), name."""
+    full = exposure["exposure_pct"] >= FULL
+    if not full.any():
+        return full
+    tags = categories.set_index("code")["categories_tags"]
+    names = categories.set_index("code")["name"] if "name" in categories else pd.Series(dtype=str)
+    def ok(row):
+        cats = tags.get(row.code)
+        cats = [] if cats is None or isinstance(cats, float) or cats is pd.NA else [c for c in cats if isinstance(c, str)]
+        name = names.get(row.code)
+        name = name.lower() if isinstance(name, str) else ""
+        return (any(re.search(PURE_CATEGORY.get(row.commodity, "$^"), c.lower()) for c in cats)
+                or bool(re.search(PURE_NAME.get(row.commodity, "$^"), name)))
+    pure = exposure[full].apply(ok, axis=1)
+    return full & ~pure.reindex(exposure.index, fill_value=True)
 
 
 def junk_or_blob(text: pd.Series) -> tuple[pd.Series, pd.Series]:
@@ -144,6 +186,11 @@ def main():
     rows = usable_rows(rows)
     print(f"Junk filter: {n_all - rows['code'].nunique():,} of {n_all:,} products left without a usable ingredient list")
     exposure = compute_exposure(rows)
+    categories = con.sql(f"""SELECT code, categories_tags, coalesce(list_filter(product_name, x -> x.lang = 'es')[1].text,
+        list_filter(product_name, x -> x.lang = 'main')[1].text, product_name[1].text) AS name FROM '{PRODUCTS}'""").df()
+    bad_full = implausible_full(exposure, categories)
+    print(f"Implausible 100%: {int(bad_full.sum()):,} product rows dropped (incomplete lists in mixed categories)")
+    exposure = exposure[~bad_full].reset_index(drop=True)
     storage.write_parquet(exposure, OUT, con)
 
     links = (
