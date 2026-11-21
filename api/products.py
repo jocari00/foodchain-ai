@@ -10,7 +10,7 @@ import threading
 
 import duckdb
 
-from data.ingredient_quality import is_junk
+from data.ingredient_quality import display_text, is_junk
 
 from api import config
 
@@ -177,7 +177,7 @@ def _drop_junk(items: list[dict]) -> tuple[list[dict], int]:
             out.extend(children)
             removed += 1
         else:
-            out.append({**item, "ingredients": children or None})
+            out.append({**item, "text": display_text(item.get("text")), "ingredients": children or None})
     return out, removed
 
 
@@ -190,7 +190,7 @@ def clean_ingredients(items: list[dict]) -> list[dict]:
     """The real ingredients only; when junk took a share, the estimates are rescaled to sum to 100 again."""
     cleaned, removed = _drop_junk(items)
     if not removed:
-        return items
+        return cleaned        # same rows; only label prefixes trimmed from the names
     total = sum(max(i.get("percent_estimate") or 0, 0) for i in cleaned)
     return _rescale(cleaned, 100 / total) if total > 0 else cleaned
 
