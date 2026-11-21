@@ -17,7 +17,14 @@ NUTRITION = (r"\bkj\b|\bkcal\b|valor(?:es)? energ|valor(?:es)? medios|informaci[
 STORAGE = (r"consumir preferentemente|consumir antes|best before|fecha de caducidad|\bcaducidad\b|\blote?\b|"
            r"cons[eé]rv(?:ar|ese|e)|store in|keep in|guardar en|lugar fresco|cool and dry|una vez abierto|"
            r"puede contener|may contain|peut contenir|kan sporen|trazas de|sugerencia de presentaci")
-JUNK = re.compile(f"{HEADING}|{NUTRITION}|{STORAGE}", re.IGNORECASE)
+LEFTOVER = r"^equivalente a\b|^(?:ylo|y/o)\s"   # notes and fragments left by the parser (QA-39)
+JUNK = re.compile(f"{HEADING}|{NUTRITION}|{STORAGE}|{LEFTOVER}", re.IGNORECASE)
+CONTAINS_PREFIX = re.compile(r"^contiene\s+\d+(?:[.,]\d+)?\s*%\s+de\s+", re.IGNORECASE)
+
+
+def display_text(text: str | None) -> str | None:
+    """The ingredient name without a label prefix: "contiene 4.5% de leche desnatada en polvo" -> "leche desnatada en polvo"."""
+    return CONTAINS_PREFIX.sub("", text) if text else text
 BLOB_WORDS = 8  # a "single ingredient" longer than this is a paragraph OFF could not split
 
 

@@ -20,6 +20,8 @@ from ingredient_quality import is_blob, is_junk
     "Kan sporen van andere NOTEN bevatten",
     "puede contener trazas de soja",
     "d",                                               # OCR fragment
+    "equivalente a 36% de leche desnatada reconstituida",   # parser leftovers (QA-39)
+    "ylo productos derivados",
 ])
 def test_junk(text):
     assert is_junk(text)
@@ -98,3 +100,10 @@ def test_single_ingredient_packs_keep_100_but_chocolate_and_negations_do_not():
     cola = rows("cola", [(0, None, "cola zero azúcares açúcares", "sugar", 100.0, False, "en:cola-zero")])
     e = exposure(pd.concat([kitkat, sugar, coffee, cola], ignore_index=True))
     assert e == {("pack", "sugar"): 100.0, ("cafe", "coffee"): 100.0}
+
+
+def test_azucer_typo_links_to_sugar_but_starch_sugars_do_not():
+    # QA-38: "azucer" is a source typo for azúcar; glucose syrup / dextrose come from starch, not cane/beet
+    from commodity_rules import link
+    assert link("azucer") == "sugar"
+    assert link("jarabe de glucosa") is None and link("dextrosa") is None and link("Glukosesirup") is None

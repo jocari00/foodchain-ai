@@ -8,6 +8,12 @@ from api import config, products
 from api.main import app
 
 
+def tags(cat) -> str:
+    """SQL list literal for one tag, several tags, or none."""
+    cats = [cat] if isinstance(cat, str) else (cat or [])
+    return "[" + ", ".join(repr(c) for c in cats) + "]" if cats else "[]::VARCHAR[]"
+
+
 def ingredients(first: str) -> str:
     return f'[{{"id": "en:x", "text": "{first}", "percent": null, "percent_estimate": 60.0, "ingredients": null}}]'
 
@@ -23,9 +29,11 @@ def client(tmp_path, monkeypatch):
         ("84100000003", "Leche entera", "Pascual", "en:milks", "leche entera"),
         ("84100000004", "Galletas", "", None, "harina de trigo"),
         ("84100000005", "Galletas Digestive", "Marca", "en:biscuits", "harina de trigo"),
+        # last tag in French: the category shown must be the English one, which the taxonomy translates (QA-26)
+        ("84100000006", "Crema de cacao", "Marca", ["en:cocoa-and-hazelnuts-spreads", "fr:pates-a-tartiner"], "azúcar"),
     ]
     values = ", ".join(
-        f"('{c}', [{{'lang': 'es', 'text': '{n}'}}], '{b}', {('[' + repr(cat) + ']') if cat else '[]::VARCHAR[]'}, "
+        f"('{c}', [{{'lang': 'es', 'text': '{n}'}}], '{b}', {tags(cat)}, "
         f"[{{'lang': 'es', 'text': '{i}'}}], '{ingredients(i)}', [], 'c', NULL)"
         for c, n, b, cat, i in rows)
     (tmp_path / "clean").mkdir()
@@ -71,3 +79,9 @@ def test_products_whose_first_ingredient_matches_come_first(client):
 def test_branded_products_come_before_bare_entries(client):
     # Both start with "Galletas" and share the first ingredient: the one with a brand and a category comes first.
     assert codes(client, "galletas")[:2] == ["84100000005", "84100000004"]
+
+
+def test_category_is_the_english_tag_not_the_last_one(client):
+    results = client.get("/products/search", params={"q": "crema de cacao"}).json()["results"]
+    assert results[0]["code"] == "84100000006"
+    assert results[0]["category"] == "Cocoa and hazelnuts spreads"

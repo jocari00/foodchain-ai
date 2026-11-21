@@ -52,7 +52,7 @@ const en = {
     lead: "Open a product to see its commodity content, what a world price shock would do to its price, and alternatives with less exposure.",
     tooShort: "Type at least two letters.",
     none: (q: string) => `Nothing found for “${q}”. Try the brand (Nocilla), a shorter word (galleta) or the Spanish name.`,
-    count: (n: number) => `${n} product${n === 1 ? "" : "s"}`, source: "From Open Food Facts, products sold in Spain",
+    count: (n: number, capped = false) => capped ? `First ${n} products` : `${n} product${n === 1 ? "" : "s"}`, source: "From Open Food Facts, products sold in Spain",
     popular: "Popular searches" },
   radar: {
     headline: (times: string, year: string, shelf: number) => `World cocoa hit ${times} its ${year} price. Chocolate on Spanish shelves rose ${shelf}%.`,
@@ -202,7 +202,7 @@ const es: Dictionary = {
     lead: "Abre un producto para ver cuánto contiene de cada materia prima, qué haría un choque de precios mundial con su precio y alternativas menos expuestas.",
     tooShort: "Escribe al menos dos letras.",
     none: (q) => `No hay resultados para «${q}». Prueba con la marca (Nocilla), una palabra más corta (galleta) o el nombre en español.`,
-    count: (n) => `${n} producto${n === 1 ? "" : "s"}`, source: "De Open Food Facts, productos vendidos en España",
+    count: (n, capped = false) => capped ? `Primeros ${n} productos` : `${n} producto${n === 1 ? "" : "s"}`, source: "De Open Food Facts, productos vendidos en España",
     popular: "Búsquedas populares" },
   radar: {
     headline: (times, year, shelf) => `El cacao mundial llegó a ${times} su precio de ${year}. El chocolate en los lineales españoles subió un ${shelf}%.`,
