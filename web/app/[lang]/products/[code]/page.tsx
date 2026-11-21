@@ -25,21 +25,21 @@ function nutrientsInOrder(values: Record<string, number>): [string, number][] {
   return Object.entries(values).map(([k, v]) => [k, Number(v)] as [string, number]).sort((a, b) => rank(a[0]) - rank(b[0]));
 }
 
-function IngredientList({ items, label, lang, depth = 0 }: { items: Ingredient[]; label: string; lang: Locale; depth?: number }) {
+function IngredientList({ items, label, lang, depth = 0, hidePct = false }: { items: Ingredient[]; label: string; lang: Locale; depth?: number; hidePct?: boolean }) {
   return (
     <ul className={depth ? "ingredients ingredients-nested" : "ingredients"}>
       {items.map((i, n) => (
         <li key={n}>
           <span className="ingredient-row">
             <span>{i.text?.replaceAll("_", "")}</span>
-            {i.percent_estimate != null && (
+            {i.percent_estimate != null && !hidePct && (
               <span className="ingredient-pct num">
                 {i.percent_estimate < 0.05 ? `<${(0.1).toLocaleString(lang)}` : i.percent_estimate.toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                 {i.percent_declared != null && <span className="fine"> {label} {i.percent_declared.toLocaleString(lang)}%</span>}
               </span>
             )}
           </span>
-          {i.ingredients.length > 0 && <IngredientList items={i.ingredients} label={label} lang={lang} depth={depth + 1} />}
+          {i.ingredients.length > 0 && <IngredientList items={i.ingredients} label={label} lang={lang} depth={depth + 1} hidePct={hidePct} />}
         </li>
       ))}
     </ul>
@@ -143,7 +143,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
           ) : exposed.length > 0 ? (
             <p className="note">{t.notReliable(new Intl.ListFormat(lang, { type: "conjunction" }).format(exposed.map((c) => c.name.toLowerCase())), exposed.length > 1)}</p>
           ) : (
-            <p className="note">{t.none}</p>
+            <p className="note">{exposure?.unreadable ? t.unreadable : t.none}</p>
           )}
 
           {exposed.length > 0 && (
@@ -213,7 +213,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
             <h3>{t.ingredients}</h3>
             <span className="fine">{t.estShare}</span>
           </div>
-          <IngredientList items={product.ingredients} label={t.label} lang={lang} />
+          <IngredientList items={product.ingredients} label={t.label} lang={lang} hidePct={exposure?.unreadable} />
           {/* QA-37: a label figure far from the estimate is usually a group claim or a misread, so say which we use */}
           {product.ingredients.some((i) => i.percent_declared != null && i.percent_estimate != null
             && Math.abs(i.percent_declared - i.percent_estimate) > 5) && <p className="fine">{t.labelGap}</p>}
@@ -227,7 +227,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
           {alternatives.length > 0 ? (
             alternatives.map((a) => <Alternatives key={a.id} name={a.name} commodity={a.id} result={a.result} t={t} lang={lang} />)
           ) : (
-            <p className="small muted">{t.nothingToSwap}</p>
+            <p className="small muted">{exposure?.unreadable ? t.unreadableSwap : t.nothingToSwap}</p>
           )}
         </div>
       </section>
