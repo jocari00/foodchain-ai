@@ -48,17 +48,29 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
             INTERSECT SELECT id FROM read_parquet('{taxonomy}') WHERE kind = 'category' AND lang = 'es' AND NOT is_fallback)""")
     except duckdb.IOException:
         con.sql("CREATE TABLE tl AS SELECT []::VARCHAR[] AS ids")
+    # Spanish names of category tags, for search ranking (QA2-3). Optional, like `tl`.
+    try:
+        con.sql(f"""CREATE TABLE cat_es AS SELECT id, name FROM read_parquet('{taxonomy}')
+            WHERE kind = 'category' AND lang = 'es'""")
+    except duckdb.IOException:
+        con.sql("CREATE TABLE cat_es (id VARCHAR, name VARCHAR)")
+    # OFF sometimes glues two name parts together (QA2-4): "LUNGO DECAFFEINATODoux et léger", "équilibréCapsules".
+    # Split an all-caps run followed by a capitalised word, and a long lower-case word followed by a long capitalised
+    # word; short camel case (KitKat, McVitie's, PepsiCo) is left alone.
+    unglue = r"""regexp_replace(regexp_replace({t}, '(\p{{Lu}}{{2,}})(\p{{Lu}}\p{{Ll}}{{2,}})', '\1 \2', 'g'),
+                                '(\p{{Ll}}{{4,}})(\p{{Lu}}\p{{Ll}}{{3,}})', '\1 \2', 'g')"""
+    names_fixed = "list_transform(product_name, x -> {'lang': x.lang, 'text': " + unglue.format(t="x.text") + "})"
     # Prefer the Spanish name, then the main one.
-    name = """coalesce(
+    name = unglue.format(t="""coalesce(
         list_filter(product_name, x -> x.lang = 'es')[1].text,
         list_filter(product_name, x -> x.lang = 'main')[1].text,
-        product_name[1].text)"""
+        product_name[1].text)""")
     con.sql(f"""
         CREATE TABLE products AS
         SELECT
             code,
             {name} AS name,
-            product_name AS names,               -- every language, for ?lang= (api/i18n.py)
+            {names_fixed} AS names,               -- every language, for ?lang= (api/i18n.py)
             ingredients_text AS ingredients_texts,
             brands,
             categories_tags,
@@ -128,19 +140,20 @@ def search_products(q: str, limit: int = 20) -> list[dict]:
     if q.isdigit() and 8 <= len(q) <= 14:
         where = "ltrim(code, '0') = ltrim($n, '0')"
     else:
-        where = """strip_accents(lower(name)) LIKE '%' || $n || '%'
+        where = """strip_accents(lower(products.name)) LIKE '%' || $n || '%'
            OR strip_accents(lower(coalesce(brands, ''))) LIKE '%' || $n || '%'
            OR len(list_filter(names, x -> strip_accents(lower(x.text)) LIKE '%' || $n || '%')) > 0"""
     rows = _cursor().execute(
         f"""
-        SELECT code, name, brands, category, nutriscore_grade
-        FROM products
+        SELECT code, products.name, brands, category, nutriscore_grade
+        FROM products LEFT JOIN cat_es c ON c.id = products.category
         WHERE {where}
         ORDER BY
-            strip_accents(lower(coalesce(name, ''))) LIKE $n || '%' DESC,
+            strip_accents(lower(coalesce(products.name, ''))) LIKE $n || '%' DESC,
+            strip_accents(lower(coalesce(c.name, ''))) LIKE '%' || $n || '%' DESC,   -- "Galletas" biscuits before a salami named "Galletas" (QA2-3)
             strip_accents(lower(coalesce(json_extract_string(ingredients, '$[0].text'), ''))) LIKE $n || '%' DESC,
             (coalesce(brands, '') <> '' AND category IS NOT NULL) DESC,
-            length(name), code
+            length(products.name), code
         LIMIT $limit
         """,
         {"n": n, "limit": limit},
