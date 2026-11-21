@@ -26,6 +26,8 @@ NUTRIENTS = ["energy-kcal", "fat", "saturated-fat", "carbohydrates", "sugars", "
 REQUIRED = ["energy-kcal", "fat", "sugars", "proteins", "salt"]  # a candidate without these is skipped
 MIN_TARGET_NUTRIENTS = 4  # the product itself needs at least this many of NUTRIENTS (the distance uses the ones it has)
 MIN_RECOGNISED = 3  # a candidate's ingredient list must have this many recognised ingredients (or be short and clean)
+MIN_RECOGNISED_ZERO = 5  # ...and this many to claim 0% of a commodity the category normally has (QA-4, wheat in bread)
+TYPICAL_PCT = 20.0  # the commodity is "normal" in a category when the median product has at least this much of it
 SUGAR_CLAIMED_G = 10.0  # a candidate with this many g of sugars per 100 g but no sugar ingredient has a broken list (QA-4)
 MIN_POOL = 10  # products a category needs to be used
 MIN_DROP_PP, MIN_DROP_REL = 5.0, 0.2  # "clearly less exposed": ≥5 points AND ≥20% lower
@@ -36,16 +38,28 @@ def _nutrient(name: str) -> str:
     return f"""list_filter(nutriments, lambda x: x.name = '{name}')[1]."100g"::DOUBLE AS "{name}" """
 
 
+def _recognised(ingredients: str | None) -> tuple[int, int]:
+    """(entries with an OFF id, all entries) of an ingredient list; (0, 0) when it can't be read."""
+    try:
+        entries = json.loads(ingredients or "[]")
+    except (TypeError, ValueError):
+        return 0, 0
+    return sum(1 for i in entries if isinstance(i, dict) and i.get("id")), len(entries)
+
+
 def readable_list(ingredients: str | None) -> bool:
     """False for lists that are packaging OCR or truncated: fewer than MIN_RECOGNISED ingredients with an OFF id, unless
     the list is short and every entry is recognised (olive oil, sugar). Such a product's 0% of a commodity is a gap in
     the data, not a fact, so it must not be offered as the "less exposed" alternative (QA-4)."""
-    try:
-        entries = json.loads(ingredients or "[]")
-    except (TypeError, ValueError):
-        return False
-    recognised = sum(1 for i in entries if isinstance(i, dict) and i.get("id"))
-    return recognised >= MIN_RECOGNISED or (0 < len(entries) <= 2 and recognised == len(entries))
+    recognised, total = _recognised(ingredients)
+    return recognised >= MIN_RECOGNISED or (0 < total <= 2 and recognised == total)
+
+
+def trusted_zero(ingredients: str | None) -> bool:
+    """A 0% claim needs more evidence than a readable list: at least MIN_RECOGNISED_ZERO recognised ingredients, or a
+    short clean list. Used where the category normally contains the commodity (bread without any wheat flour)."""
+    recognised, total = _recognised(ingredients)
+    return recognised >= MIN_RECOGNISED_ZERO or (0 < total <= 2 and recognised == total)
 
 
 def _products(con, where: str, params: dict, commodity: str) -> pd.DataFrame:
@@ -68,6 +82,8 @@ def _pool(con, tag: str, code: str, commodity: str) -> pd.DataFrame:
     pool = pool[pool["ingredients"].map(readable_list).astype(bool)]  # QA-4: no broken lists among the candidates
     if commodity == "sugar":  # sugars in the nutrition table but none among the ingredients: the list lost the sugar
         pool = pool[~((pool.exposure_pct < 1.0) & (pool["sugars"] >= SUGAR_CLAIMED_G))]
+    if len(pool) and pool.exposure_pct.median() >= TYPICAL_PCT:  # e.g. bread and wheat: a 0% needs a well-read list
+        pool = pool[~((pool.exposure_pct < 1.0) & ~pool["ingredients"].map(trusted_zero).astype(bool))]
     # OFF has the same product under several barcodes: keep one per name + brand.
     key = pool["name"].str.lower().str.strip() + "|" + pool["brands"].fillna("").str.lower().str.strip()
     return pool.loc[~key.duplicated()].reset_index(drop=True)
