@@ -26,6 +26,8 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
+from stacks.app_stack import LLM_SECRET_NAME
+
 OFF_REPO = "foodchain-off"
 
 
@@ -65,7 +67,9 @@ class RefreshStack(Stack):
             "off",
             image=ecs.ContainerImage.from_ecr_repository(
                 ecr.Repository.from_repository_name(self, "OffRepo", OFF_REPO), tag=image_tag),
-            environment={"DATA_DIR": f"s3://{bucket.bucket_name}"},
+            # The Hugging Face token (HF 429s anonymous AWS reads, #88) is read at run time from this secret;
+            # only the secret's NAME is in the task definition, never the token.
+            environment={"DATA_DIR": f"s3://{bucket.bucket_name}", "LLM_SECRET_NAME": LLM_SECRET_NAME},
             logging=ecs.LogDrivers.aws_logs(stream_prefix="off", log_group=log_group),
         )
 

@@ -38,11 +38,15 @@ def ensure_parent(file_path: str):
 
 
 def connect() -> duckdb.DuckDBPyConnection:
-    """A DuckDB connection that can read and write DATA_DIR (local or S3)."""
+    """A DuckDB connection that can read and write DATA_DIR (local or S3).
+    If HF_TOKEN is set, hf:// reads are authenticated (Hugging Face rate-limits anonymous downloads, #88)."""
     con = duckdb.connect()
     if is_s3():
         con.sql("INSTALL httpfs; LOAD httpfs;")
         con.sql("CREATE SECRET IF NOT EXISTS s3_data (TYPE s3, PROVIDER credential_chain)")
+    token = os.getenv("HF_TOKEN")
+    if token:
+        con.sql(f"CREATE SECRET IF NOT EXISTS hf_read (TYPE huggingface, TOKEN '{token.replace(chr(39), '')}')")
     return con
 
 
