@@ -182,8 +182,13 @@ def _ingredient(item: dict) -> dict:
 def _drop_junk(items: list[dict]) -> tuple[list[dict], int]:
     """Remove headings, nutrition-table text and storage lines (QA-33); a junk heading's sub-ingredients move up.
     Returns (cleaned list, number of rows removed)."""
-    out, removed = [], 0
+    out, removed, seen = [], 0, set()
     for item in items:
+        key = (item.get("id") or "", (item.get("text") or "").strip().lower())
+        if item.get("id") and key[0] in {k[0] for k in seen} and not item.get("ingredients"):
+            removed += 1          # the same ingredient listed twice (a second language copy, QA2-22: E338 E952…)
+            continue
+        seen.add(key)
         children, n = _drop_junk(item.get("ingredients") or [])
         removed += n
         if is_junk(item.get("text")):
@@ -202,10 +207,20 @@ def _rescale(items: list[dict], factor: float) -> list[dict]:
 def clean_ingredients(items: list[dict]) -> list[dict]:
     """The real ingredients only; when junk took a share, the estimates are rescaled to sum to 100 again."""
     cleaned, removed = _drop_junk(items)
-    if not removed:
-        return cleaned        # same rows; only label prefixes trimmed from the names
-    total = sum(max(i.get("percent_estimate") or 0, 0) for i in cleaned)
-    return _rescale(cleaned, 100 / total) if total > 0 else cleaned
+    total = _leaf_total(cleaned)
+    if total <= 0:
+        return cleaned
+    if removed:  # junk took a share: the real ingredients make up the whole product
+        return _rescale(cleaned, 100 / total)
+    # Rounding drift only (OFF's leaves sum to 99.4% for Nutella): normalise like the exposure table, so sugar reads
+    # 51.5% here and in the commodity bars (QA2-16). A bigger gap means sub-ingredients are listed only in part
+    # ("chocolate 20% (cocoa paste 70%)"): leave OFF's figures alone.
+    return _rescale(cleaned, 100 / total) if 95 <= total <= 105 and abs(total - 100) > 0.05 else cleaned
+
+
+def _leaf_total(items: list[dict]) -> float:
+    return sum(_leaf_total(i["ingredients"]) if i.get("ingredients") else max(i.get("percent_estimate") or 0, 0)
+               for i in items)
 
 
 def get_product(code: str) -> dict | None:

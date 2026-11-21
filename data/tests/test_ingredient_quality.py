@@ -75,7 +75,19 @@ def test_heading_no_longer_counts_as_cocoa():
 
 
 def test_nutrition_table_rows_are_removed_and_shares_recomputed():
-    # Hacendado bread 8402001000560: OCR'd nutrition rows took 87% of the estimates, wheat showed 6.9%
+    # junk below 40% of the estimates: dropped, the real ingredients recomputed to the whole product
+    df = rows("bread", [
+        (0, None, "valor energético grasas", None, 20.0, False, "es:x"),
+        (1, None, "harina de trigo", "wheat", 48.0, True, "en:wheat-flour"),
+        (2, None, "agua", None, 24.0, True, "en:water"),
+        (3, None, "levadura", None, 8.0, True, "en:yeast"),
+    ])
+    assert exposure(df)[("bread", "wheat")] == pytest.approx(60.0, abs=0.5)
+
+
+def test_junk_that_took_most_of_the_estimates_hides_the_exposure():
+    # QA2-19 / Hacendado bread 8402001000560: OCR'd nutrition rows took 87% of OFF's estimates, so the estimates of
+    # the real rows are distorted too (wheat 6.9%): show nothing rather than a false number
     df = rows("bread", [
         (0, None, "valor energétic grasas", None, 49.3, False, "es:x"),
         (1, None, "lípid de las cuales", None, 24.0, False, "es:y"),
@@ -85,7 +97,7 @@ def test_nutrition_table_rows_are_removed_and_shares_recomputed():
         (5, None, "levadura", None, 1.7, True, "en:yeast"),
         (6, None, "azúcar", "sugar", 0.9, True, "en:sugar"),
     ])
-    assert exposure(df)[("bread", "wheat")] == pytest.approx(53.1, abs=0.5)
+    assert exposure(df) == {}
 
 
 def test_product_made_of_one_blob_gets_no_exposure():
@@ -128,3 +140,35 @@ def test_partial_exposure_is_never_flagged():
     from exposure import implausible_full
     exp = pd.DataFrame({"code": ["x"], "commodity": ["sugar"], "exposure_pct": [55.0]})
     assert not implausible_full(exp, pd.DataFrame({"code": ["x"], "categories_tags": [[]], "name": ["Mermelada"]})).any()
+def test_caramel_colour_is_not_sugar():
+    # QA2-22: "sugar color IV" (E150d) on Coca-Cola plus Coffee was linked to sugar
+    from commodity_rules import link
+    assert link("sugar color IV") is None and link("caramel color") is None
+    assert link("azúcar caramelizado") == "sugar" and link("azúcar") == "sugar"
+
+
+def test_whole_pack_text_dump_gets_no_exposure():
+    # QA2-19: Lidl "María" has ~186 rows (FI/SV/DK/PT…): the composition is unknown
+    items = [(i, None, f"palabra {i}", None, 0.5, True, "en:x") for i in range(160)] + [(160, None, "harina de trigo", "wheat", 20.0, True, "en:wheat-flour")]
+    assert exposure(rows("dump", items)) == {}
+
+
+def test_leading_heading_is_stripped_but_a_trailing_one_stays_junk():
+    from ingredient_quality import strip_leading_heading
+    # QA2-20 "Maria hojaldrada": the heading was glued to the first (and biggest) ingredient
+    assert strip_leading_heading("INGREDIENTES Harina de trigo 69%") == "Harina de trigo 69%"
+    assert strip_leading_heading("Ingredientes: azúcar") == "azúcar"
+    # Nocilla's heading ends in "Ingredientes": not a prefix, so it stays junk (else it would count as cocoa)
+    assert strip_leading_heading("crema al cacao con avellanas ingredientes") == "crema al cacao con avellanas ingredientes"
+    assert is_junk("crema al cacao con avellanas ingredientes")
+
+
+def test_split_qualifier_goes_back_to_its_ingredient():
+    # QA2-20 "Pan integral 51%": "harina de trigo integral 30%" parsed as "harina de trigo" + "integral 30%"
+    df = rows("pan", [
+        (0, None, "agua", None, 35.0, True, "en:water"),
+        (1, None, "harina de trigo", "wheat", 32.5, True, "en:wheat-flour"),
+        (2, None, "integral", None, 30.0, False, "es:integral"),
+        (3, None, "levadura", None, 2.5, True, "en:yeast"),
+    ])
+    assert exposure(df)[("pan", "wheat")] == pytest.approx(62.5, abs=0.5)
