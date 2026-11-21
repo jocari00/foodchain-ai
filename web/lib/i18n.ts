@@ -280,7 +280,7 @@ const es: Dictionary = {
     goal: "Objetivo",
     headlineHealthier: (n) => `${n}, más sano.`, headlineLess: (n, c) => `${n} con menos ${c}.`,
     headlineBoth: (n, c) => `${n}, más sano${c ? ` y con menos ${c}` : ""}.`, commodityFallback: "materia prima",
-    headlineError: (n) => `Reformular ${n}.`,
+    headlineError: (n) => `Reformulando ${n}.`,
     today: "Receta actual", printed: (g) => `Nutri-Score impreso en el envase: ${g}`, unknown: "desconocido",
     noneValid: "Ninguna receta pasó todas las comprobaciones para este objetivo. Prueba otro objetivo u otro producto.",
     proposal: (i) => `Propuesta ${i}`, pointsBetter: (n) => `${n} puntos de Nutri-Score mejor`,
