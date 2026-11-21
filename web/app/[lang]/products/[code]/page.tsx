@@ -132,7 +132,7 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
               {exposed.length > 1 && <span className="fine">{t.headlineWhy}</span>}
             </div>
           ) : exposed.length > 0 ? (
-            <p className="note">{t.notReliable(exposed.map((c) => c.name.toLowerCase()).join(t.and), exposed.length > 1)}</p>
+            <p className="note">{t.notReliable(new Intl.ListFormat(lang, { type: "conjunction" }).format(exposed.map((c) => c.name.toLowerCase())), exposed.length > 1)}</p>
           ) : (
             <p className="note">{t.none}</p>
           )}

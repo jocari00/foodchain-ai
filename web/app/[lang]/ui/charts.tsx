@@ -115,7 +115,10 @@ export function Sparkline({ values, color = "var(--ink)", height = 48 }: {
 }) {
   if (values.length < 2) return null;
   const width = 240;
-  const [lo, hi] = extent(values);
+  // At least ±5% of the mean on the y-axis: sugar moving 0.324–0.330 €/kg must look flat, not like a sawtooth (QA2-9).
+  const [rawLo, rawHi] = extent(values);
+  const mid = (rawLo + rawHi) / 2, half = Math.max((rawHi - rawLo) / 2, Math.abs(mid) * 0.05);
+  const [lo, hi] = [mid - half, mid + half];
   const pts = values.map((v, i) => [(i / (values.length - 1)) * width, (1 - (v - lo) / (hi - lo)) * (height - 4) + 2]);
   const line = pts.map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
   const gradient = `spark-${color.replace(/[^a-z0-9]/gi, "")}`;
