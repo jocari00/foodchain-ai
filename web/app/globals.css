@@ -110,14 +110,15 @@ a.link:hover { color: var(--focus); }
 /* ---- Navigation + ticker (the trading board) ---- */
 .topbar { background: var(--ink); color: var(--bg); }
 @media (prefers-color-scheme: dark) { .topbar { background: #0a111c; color: var(--ink); } }
-.topbar-inner { display: flex; align-items: center; gap: 28px; height: 56px; }
+.topbar-inner { display: flex; align-items: center; gap: 20px; min-height: 56px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-variation-settings: "wdth" 80;
   font-size: 1.15rem; white-space: nowrap; }
 .brand-mark { width: 22px; height: 22px; background: var(--tag); border-radius: var(--radius-tag);
   position: relative; flex: none; }
 .brand-mark::after { content: ""; position: absolute; left: 5px; top: 9px; width: 4px; height: 4px; border-radius: 50%;
   background: var(--ink); }
-.navlinks { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+/* The nav takes the room that's left and scrolls sideways rather than being cut off. */
+.navlinks { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; min-width: 0; }
 .navlinks a { padding: 6px 12px; font-size: 0.95rem; opacity: 0.75; white-space: nowrap; border-radius: 2px; }
 .navlinks a:hover, .navlinks a[aria-current="page"] { opacity: 1; background: rgb(255 255 255 / 0.1); }
 .ticker { border-top: 1px solid rgb(255 255 255 / 0.12); }
@@ -126,7 +127,12 @@ a.link:hover { color: var(--focus); }
   font-size: 0.875rem; border-right: 1px solid rgb(255 255 255 / 0.12); font-variant-numeric: tabular-nums; }
 .tick b { font-weight: 700; }
 .tick .up { color: #ff8a7d; } .tick .down { color: #5fd3c0; }
-@media (max-width: 720px) { .topbar-inner { gap: 12px; } }
+/* Phones: brand + language + login on the first row, the whole navigation on a second row. */
+@media (max-width: 720px) {
+  .topbar-inner { gap: 10px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 6px; }
+  .navlinks { order: 3; flex-basis: 100%; margin: 0 -8px; }
+  .navlinks a { padding: 6px 8px; font-size: 0.9rem; }
+}
 
 /* ---- The shelf price tag: the loud element ---- */
 .tag { background: var(--tag); color: var(--tag-ink); border-radius: var(--radius-tag); padding: 14px 16px 12px;
@@ -267,17 +273,17 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .recipe-seg span { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- Language switch ---- */
-.lang-switch { margin-left: auto; display: flex; gap: 2px; font-size: 0.85rem; font-weight: 700; }
+.lang-switch { margin-left: auto; display: flex; gap: 2px; font-size: 0.85rem; font-weight: 700; flex: none; }
 .lang-switch a { padding: 4px 8px; opacity: 0.6; border-radius: 2px; }
 .lang-switch a[aria-current="true"] { opacity: 1; background: rgb(255 255 255 / 0.14); }
 .lang-switch a:hover { opacity: 1; }
 
 /* ---- Login + watch ---- */
-.auth-link { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; white-space: nowrap; opacity: 0.85; }
+.auth-link { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; white-space: nowrap; opacity: 0.85; flex: none; }
 .auth-link a, a.auth-link { padding: 4px 10px; border: 1px solid rgb(255 255 255 / 0.25); border-radius: 2px; }
 .auth-link a:hover, a.auth-link:hover { opacity: 1; background: rgb(255 255 255 / 0.1); }
 .auth-email { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 720px) { .auth-email { display: none; } }
+@media (max-width: 1280px) { .auth-email { display: none; } }  /* only "Log out" when space is short */
 .watch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .watch-row:last-of-type { border-bottom: 0; }

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  getCommodities,
   getProduct,
   getProductExposure,
   getMyWatches,
@@ -69,16 +68,21 @@ export default async function ProductPage(props: PageProps<"/[lang]/products/[co
   const t = dictionary(lang).product;
   const tw = dictionary(lang).watch;
   const watchResult = (await props.searchParams).watch;
-  const product = await getProduct(code, lang);
+  // Two rounds of parallel calls instead of five in a row (slow pages on cold starts). Round 1: everything that only
+  // needs the barcode. Round 2: alternatives for the commodities the product actually contains, and your watches.
+  const [product, exposure, login, user] = await Promise.all([
+    getProduct(code, lang), getProductExposure(code, SHOCK, lang), authConfig(), currentUser(),
+  ]);
   if (!product) notFound();
-  const [commodities, exposure] = await Promise.all([getCommodities(), getProductExposure(code, SHOCK, lang)]);
-  const alternatives = (
-    await Promise.all(commodities.map(async (c) => ({ id: c.id, name: commodityName(lang, c.id, c.name), result: await getSubstitutes(code, c.id, lang) })))
-  ).filter((a): a is { id: string; name: string; result: Substitutes } => a.result !== null && a.result.exposure_pct > 0);
-
   const exposed = exposure?.commodities ?? [];
-  const [login, user] = await Promise.all([authConfig(), currentUser()]);
-  const watches = user ? await getMyWatches(user.token) : [];
+  const [alternativesRaw, watches] = await Promise.all([
+    Promise.all(exposed.map(async (c) => ({
+      id: c.commodity, name: commodityName(lang, c.commodity, c.name), result: await getSubstitutes(code, c.commodity, lang),
+    }))),
+    user ? getMyWatches(user.token) : Promise.resolve([]),
+  ]);
+  const alternatives = alternativesRaw.filter(
+    (a): a is { id: string; name: string; result: Substitutes } => a.result !== null && a.result.exposure_pct > 0);
   const here = path(lang, `/products/${code}`);
   const headline = exposed.find((c) => c.estimated_price_change_pct !== null) ?? null;
   const maxExposure = Math.max(1, ...exposed.map((c) => c.exposure_pct));
