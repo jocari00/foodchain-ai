@@ -87,6 +87,7 @@ export default async function CopilotPage(props: PageProps<"/[lang]/copilot">) {
             <RecipeBar recipe={result.original.recipe} colours={colours} label={t.today} />
           </section>
 
+          {result.warnings?.map((w) => <p key={w.code} className="note note-warn">{w.text}</p>)}
           {result.caveats[0] && <p className="note">{result.caveats[0]}</p>}
 
           {result.reformulations.length === 0 ? (

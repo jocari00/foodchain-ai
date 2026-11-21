@@ -287,3 +287,5 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .watch-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .watch-row:last-of-type { border-bottom: 0; }
+
+.note-warn { border-left-color: var(--up); color: var(--ink); }  /* the API's warnings (#113): stronger than caveats */

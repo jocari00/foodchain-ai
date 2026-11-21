@@ -303,6 +303,7 @@ export type CopilotResult = {
   };
   reformulations: Reformulation[];
   checks?: Record<string, boolean | string | number>;
+  warnings?: { code: string; text: string }[]; // e.g. the estimated grade is far from the printed one (#113)
   caveats: string[];
   note?: string | null;
 };
