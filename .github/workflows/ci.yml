@@ -87,6 +87,7 @@ jobs:
       - name: Trivy fs scan (secrets and vulnerable dependencies)
         uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
         with:
+          version: v0.76.2 # the action's default (v0.65.0) has no release files any more, so its install step fails
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret
@@ -109,6 +110,7 @@ jobs:
       - name: Trivy config scan (synthesized CloudFormation)
         uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
         with:
+          version: v0.76.2
           scan-type: config
           scan-ref: infra/cdk.out
           severity: HIGH,CRITICAL
