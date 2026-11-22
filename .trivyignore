@@ -1,0 +1,33 @@
+# Trivy findings we accept, one id per line with the reason above it. Everything else HIGH/CRITICAL fails CI.
+# Format: a vulnerability id (CVE-...), a misconfiguration id (AWS-... / AVD-AWS-...) or a secret rule id.
+# Reviewed 2026-11-22 against the synthesized templates. None of these is a code bug; each is a Learner Lab design choice
+# or a cheap hardening we left until after the 24 Nov presentation (no infrastructure deploys during the code freeze).
+
+# Alerts and pipeline SNS topics (infra/stacks/alerts_stack.py, pipeline_stack.py): not encrypted at rest. They carry short
+# alert e-mails (a commodity and a product name, or "refresh not published"), no credentials. A CloudWatch alarm cannot publish
+# to a topic encrypted with the AWS-managed key, and a customer-managed key means key policy work with LabRole only.
+AWS-0095
+
+# Alerts queue and its dead-letter queue (infra/stacks/alerts_stack.py): not encrypted at rest. Messages hold a commodity and a
+# product code. SQS-managed encryption (free) is a one-line change, left until after the presentation.
+AWS-0096
+
+# Athena workgroup `foodchain` (infra/stacks/data_stack.py): no encryption option on the workgroup. Query results land in the
+# data bucket, which is encrypted (SSE-S3) and only accepts TLS.
+AWS-0006
+
+# Data bucket (infra/stacks/data_stack.py): SSE-S3 with TLS enforced, not a customer-managed KMS key. The contents are public
+# Open Food Facts and World Bank data plus derived tables, reproducible from data/*.py; a KMS key adds cost and key management.
+AWS-0132
+
+# Fargate refresh task (infra/stacks/refresh_stack.py): the flagged environment variable is LLM_SECRET_NAME, which holds only the
+# NAME of a Secrets Manager secret; the keys are read at run time and never appear in the template. A false positive on the name.
+AWS-0036
+
+# Fargate refresh task security group: all outbound allowed. The task needs HTTPS to Hugging Face and S3 and there is no NAT
+# gateway; restricting egress to port 443 is possible and left for later. No inbound rules.
+AWS-0104
+
+# Refresh VPC: public subnets that hand out public IPs. By design: no NAT gateway (it costs money every hour in the Learner Lab);
+# the scheduled task reaches Hugging Face and S3 through its own public IP and runs for a few minutes.
+AWS-0164
