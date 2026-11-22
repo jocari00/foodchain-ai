@@ -21,7 +21,10 @@ from api.agent import language, llm, tools
 
 MAX_STEPS = 5
 MAX_HISTORY = 10  # earlier turns kept from the conversation
-STEP_LIMIT_ANSWER = "Sorry, I could not finish this answer within the step limit. Please ask a narrower question."
+STEP_LIMIT_ANSWER = {
+    "en": "Sorry, I could not finish this answer within the step limit. Please ask a narrower question.",
+    "es": "No he podido terminar esta respuesta dentro del límite de pasos. Prueba con una pregunta más concreta.",
+}
 
 SYSTEM_PROMPT = """You are FoodChain AI, an assistant for retail buyers and shoppers in Spain. You explain how \
 world commodity price shocks (cocoa, coffee, sugar, wheat, sunflower oil) reach food products sold in Spain.
@@ -63,6 +66,11 @@ sunflower_oil): say it in plain words ("there is no reliable price estimate for 
 16. Pass on every caveat and warning a tool returns (reformulate's "caveats" and "warnings", any "note"), briefly and \
 in your own words. An estimated Nutri-Score is a direction, never a fact: say "estimated" and don't promise a letter. \
 If a tool's own numbers disagree with each other, say so instead of repeating them.
+19. search_products already gives each hit's commodity shares (commodity_exposure_pct): use them to compare products, \
+and call get_product only for the one or two products you discuss in detail (never once per search hit).
+20. Write every heading and label in the user's language (no "Caveats" in a Spanish answer: "Advertencias").
+21. When you report reformulations, give one row per proposal the tool returned, with its points gained and \
+exposure change as given; don't compute your own differences from the before/after shares.
 18. When you name a product that has a barcode, link it: [Nutella](/es/products/3017620420047) (use /en/ for English \
 answers). Don't add a barcode column to tables.
 17. For "which products are most exposed / contain the most X", call run_scenario with shock_pct 0 (no shock): \
@@ -131,7 +139,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
     except llm.LLMError:
         # Some models still try to call a tool here and the provider rejects it (Groq: HTTP 400, found in the
         # 29 Oct evaluation): give up politely instead of failing the whole request.
-        reply = {"content": STEP_LIMIT_ANSWER, "tool_calls": []}
+        reply = {"content": STEP_LIMIT_ANSWER["es" if lang == "es" else "en"], "tool_calls": []}
     return _result(reply, trace, MAX_STEPS + 1, "step_limit", started)
 
 

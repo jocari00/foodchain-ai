@@ -69,7 +69,8 @@ def test_reformulate_keeps_caveats_and_changes(monkeypatch):
     assert seen["code"] == "111" and seen["goal"] == "nutriscore" and seen["max_results"] == 2
     assert out["caveats"] == ["Nutrition is estimated ..."]
     assert out["reformulations"][0]["changes"] == [{"name": "azúcar", "from_pct": 55, "to_pct": 45}]
-    assert out["original"]["nutri_grade"] == "e" and out["reformulations"][0]["points_gained"] == 4
+    # no letter grades reach the model (QA5-2): points only
+    assert "nutri_grade" not in out["original"] and out["reformulations"][0]["points_gained"] == 4
 
 
 def test_reformulate_errors_are_returned_not_raised(monkeypatch):

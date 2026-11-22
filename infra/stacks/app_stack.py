@@ -61,7 +61,7 @@ class AppStack(Stack):
 
         api_logs, web_logs = log_group("Api"), log_group("Web")
 
-        api = function("Api", API_REPO, 2048, log_group=api_logs, tracing=True, environment={  # tables in memory
+        api = function("Api", API_REPO, 2048, log_group=api_logs, tracing=True, timeout_s=120, environment={  # QA5-1: agent  # tables in memory
             "DATA_DIR": f"s3://{bucket.bucket_name}",
             "MODELS_DIR": f"s3://{bucket.bucket_name}/models",
             "CORS_ORIGINS": "*",                    # the web app calls the API server-side; no browser calls
@@ -74,7 +74,7 @@ class AppStack(Stack):
         })
         api_url = api.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
-        web = function("Web", WEB_REPO, 1024, {"API_URL": api_url.url}, log_group=web_logs)
+        web = function("Web", WEB_REPO, 1024, {"API_URL": api_url.url}, log_group=web_logs, timeout_s=120)  # proxies Ask
         web_url = web.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # Watchlist login (course session 04: OAuth2 + JWT). Cognito user pool with e-mail sign-up, the hosted login

@@ -4,6 +4,7 @@ Each tool returns a small JSON-able dict (the LLM pays for every token it reads)
 {"error": "..."} instead of raised, so the agent can read them and tell the user, instead of crashing.
 """
 
+import re
 from fastapi import HTTPException
 
 from api import copilot, flavor, functions, i18n, products, radar, scenario
@@ -171,6 +172,18 @@ def search_products(query: str, limit: int = 5, lang: i18n.Lang = "en") -> dict:
         return {"error": "query must have at least 2 characters"}
     results = i18n.search_response({"results": products.search_products(query.strip(), _clamp(limit, 1, MAX_PRODUCTS))},
                                    lang)["results"]
+    # Each hit's commodity shares, in one query, so a question about many products doesn't need get_product for every
+    # hit (an open question used to chain 10 get_product calls and time out, QA5-1).
+    codes = [r["code"] for r in results if r.get("code")]
+    shares: dict[str, dict] = {}
+    if codes:
+        rows = products.cursor().execute(
+            "SELECT code, commodity, round(exposure_pct, 1)::DOUBLE FROM exposure WHERE code IN (SELECT unnest($codes))",
+            {"codes": codes}).fetchall()
+        for code, commodity, pct in rows:
+            shares.setdefault(code, {})[i18n.commodity_name(commodity, lang)] = pct
+    for r in results:
+        r["commodity_exposure_pct"] = shares.get(r.get("code"), {})
     return {"query": query, "results": results, "note": None if results else "No product matches this text."}
 
 
@@ -184,7 +197,7 @@ def get_product(code: str, lang: i18n.Lang = "en") -> dict:
         "FROM exposure WHERE code = $code ORDER BY exposure_pct DESC",
         {"code": str(code)},
     ).fetchall()
-    text = product["ingredients_text"] or ""
+    text = re.sub(r"<[^>]+>", "", product["ingredients_text"] or "")  # OFF marks allergens with <span> (QA5-6)
     return {
         "code": product["code"],
         "name": product["name"],
@@ -289,11 +302,13 @@ def reformulate(code: str, goal: str = "both", commodity: str | None = None, lan
     original = result["original"]
     return {
         "product": result["product"]["name"], "goal": result["goal"], "commodity": result["commodity"],
-        "original": {"nutri_grade": original["nutri_grade"], "nutri_points": original["nutri_points"],
+        # No Nutri-Score letters: they come from estimated nutrients and agree with the real grade only 45% of the time,
+        # so the agent must talk in points gained, never "estimated grade B" (QA5-2, QA-58).
+        "original": {"nutri_points": original["nutri_points"],
                      "exposure_pct": original["exposure_pct"]},
         "reformulations": [
             {"changes": [{k: c[k] for k in ("name", "from_pct", "to_pct")} for c in r["changes"]],
-             "nutri_grade": r["nutri_grade"], "points_gained": r["points_gained"],
+             "points_gained": r["points_gained"],
              "exposure_cut_pp": r["exposure_cut_pp"], "why": r["why"]}
             for r in result["reformulations"]
         ],

@@ -504,3 +504,12 @@ html .market .spark-cell { width: auto; }
   .table td:first-child { min-width: 120px; }
   .table th, .table th.r { width: auto !important; white-space: normal; }  /* the content column's inline 34% would push the price off-screen */
 }
+/* ---- List #5, phones ---- */
+@media (max-width: 720px) {
+  /* QA5-4: recipe-bar segments are too narrow for "azúcar 15%"; the table under each bar names every ingredient */
+  .recipe-seg span { display: none; }
+  /* QA5-5: line charts keep only the first and last month and drop the end values, which overlapped; the legend and
+     the caption carry the numbers */
+  html .line-chart .x-tick:not(.x-edge) { display: none; }
+  html .line-chart .end-label { display: none; }
+}
