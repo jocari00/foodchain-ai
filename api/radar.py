@@ -18,6 +18,7 @@ from functools import lru_cache
 import duckdb
 
 from api import config, products, scenario
+from data import commodity_rules
 
 HISTORY_MONTHS = 60
 DERIVED_HICP_CODE = "CP01151_EXCL_CP011513"  # sunflower oil proxy built by data/hicp.py ("code: derived")
@@ -197,4 +198,24 @@ def product_exposure(code: str, shock_pct: float = 40, horizon_months: int = 12)
             "price_model_reliable": bool(info.get("reliable")),
             "estimated_price_change_pct": impact,
         })
-    return {"code": code, "shock_pct": shock_pct, "horizon_months": horizon_months, "commodities": out}
+    return {"code": code, "shock_pct": shock_pct, "horizon_months": horizon_months, "commodities": out,
+            "unreadable": not rows and _mentions_a_commodity(con, code)}
+
+
+def _mentions_a_commodity(con, code: str) -> bool:
+    """True when the ingredient list names a commodity but the exposure table has no row for the product: the list was
+    too garbled to estimate shares (data/exposure.py hides it, QA2-19). The page then says so instead of "no cocoa"."""
+    raw = con.execute("SELECT ingredients FROM products WHERE code = $c", {"c": code}).fetchone()
+    try:
+        items = json.loads(raw[0]) if raw and raw[0] else []
+    except (TypeError, ValueError):
+        return False
+    stack = list(items)
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, dict):
+            continue
+        if commodity_rules.link(item.get("text"), item.get("id")):
+            return True
+        stack.extend(item.get("ingredients") or [])
+    return False

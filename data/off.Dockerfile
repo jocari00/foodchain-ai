@@ -6,7 +6,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY data/requirements-ingest.txt .
-RUN pip install --no-cache-dir -r requirements-ingest.txt
+# boto3: reads the HF token from Secrets Manager and uploads the S3 mirror; huggingface_hub + hf_xet: downloads the
+# dump with the token on every request (HF answers 429 to AWS addresses otherwise, #107)
+RUN pip install --no-cache-dir -r requirements-ingest.txt boto3 "huggingface_hub>=0.30" hf_xet
 
 # DuckDB extensions installed at build time: httpfs reads the remote Parquet and S3, aws finds the task's credentials.
 RUN python -c "import duckdb; duckdb.sql('INSTALL httpfs; INSTALL aws')"

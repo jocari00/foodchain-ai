@@ -10,7 +10,8 @@ best valid one, so the comparison isolates what the GA's selection adds.
 """
 
 import random
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 
 from models.optimizer import recipe as R
 
@@ -25,6 +26,7 @@ class Problem:
     commodity: str | None = None  # the commodity whose exposure to cut (goals "exposure" / "both")
     max_shift: float = 0.10  # an ingredient may move by at most 10 percentage points
     seed: int = 8
+    keep: dict[str, float] = field(default_factory=dict)  # token -> least share it must keep (what the product is named after)
 
     def __post_init__(self):
         if self.goal not in GOALS:
@@ -38,7 +40,8 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
     checks = R.check(recipe, p.original, p.ctx, p.max_shift)
     points = R.nutri_points(recipe, p.ctx)
     expo = R.exposure(recipe, p.ctx, p.commodity) if p.commodity else 0.0
-    valid = all(checks.values()) and points is not None
+    kept = all(recipe.get(t, 0.0) >= floor for t, floor in p.keep.items())
+    valid = all(checks.values()) and points is not None and kept
     gained = (p.base_points - points) if points is not None and p.base_points is not None else 0
     cut = p.base_exposure - expo
     if p.goal == "nutriscore":
@@ -49,7 +52,12 @@ def evaluate(recipe: dict[str, float], p: Problem) -> dict:
         goal_value = gained + cut / 10
     return {"valid": valid, "checks": checks, "points": points, "points_gained": gained, "exposure": expo,
             "exposure_cut": cut, "improved": valid and (gained >= 1 or cut >= 1.0),
-            "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values())}
+            "fitness": goal_value if valid else -1000 - sum(not v for v in checks.values()) - (not kept)}
+
+
+ADDITIVE = re.compile(r"^en:e(?!42[01]\b|953\b|96[5-8]\b)\d|flavouring|aroma|emulsifier|stabiliser|thickener|gelling|humectant|raising-agent|"
+                      r"colour|preservative|antioxidant|acidity-regulator|^en:acid$")  # E-numbers (not bulk polyols E420, E421, E953, E965–E968), flavourings, additive classes
+ADDITIVE_MAX_RISE = 0.01  # they may rise by at most 1 point (QA4: Coca-Cola got 6.5% phosphoric acid in place of sugar)
 
 
 def repair(recipe: dict[str, float], p: Problem) -> dict[str, float]:
@@ -57,6 +65,8 @@ def repair(recipe: dict[str, float], p: Problem) -> dict[str, float]:
     for token, share in recipe.items():
         if token in p.original:
             share = min(max(share, p.original[token] - p.max_shift), p.original[token] + p.max_shift)
+        if ADDITIVE.search(token):
+            share = min(share, p.original.get(token, 0.0) + ADDITIVE_MAX_RISE)
         clipped[token] = max(share, 0.0)
     return R.normalize(clipped)
 
@@ -66,6 +76,9 @@ def shift_move(recipe: dict[str, float], p: Problem, rng: random.Random) -> dict
     if len(tokens) < 2:
         return dict(recipe)
     src, dst = rng.sample(tokens, 2)
+    commodity = p.ctx.commodity.get(src)
+    if commodity and commodity == p.ctx.commodity.get(dst):
+        return dict(recipe)  # two forms of one commodity (sunflower oil and high-oleic sunflower oil): not a change (QA2-18)
     amount = min(recipe[src], rng.uniform(0.01, p.max_shift))
     out = dict(recipe)
     out[src] -= amount
@@ -92,7 +105,7 @@ def mutate(recipe: dict[str, float], p: Problem, rng: random.Random) -> dict[str
 
 def crossover(a: dict[str, float], b: dict[str, float], p: Problem, rng: random.Random) -> dict[str, float]:
     w = rng.random()
-    return repair({t: w * a.get(t, 0.0) + (1 - w) * b.get(t, 0.0) for t in set(a) | set(b)}, p)
+    return repair({t: w * a.get(t, 0.0) + (1 - w) * b.get(t, 0.0) for t in sorted(set(a) | set(b))}, p)  # sorted: same result in every process (QA4)
 
 
 def best_of(scored: list[tuple[float, dict]], k: int) -> list[dict]:

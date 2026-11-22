@@ -19,10 +19,13 @@ Exposure (commodity-mapping skill), without double counting:
 Run from the repo root: python data/exposure.py
 """
 
+import re
+
 import pandas as pd
 
 import storage
 from commodity_rules import commodity_ids, link
+from ingredient_quality import is_blob, is_junk, is_qualifier, strip_leading_heading
 from report_utils import write_section
 
 INGREDIENTS = storage.path("clean", "ingredients.parquet")
@@ -31,6 +34,114 @@ OUT = storage.path("features", "exposure.parquet")
 OUT_LINKS = storage.path("features", "ingredient_commodity.parquet")
 
 MAX_DEPTH = 6  # OFF nesting is at most 4-5 levels deep
+
+# --- Junk filter (QA-33, QA-3): rules in data/ingredient_quality.py, shared with the product page ---------------
+MAX_BLOB_SHARE = 0.30   # unsplit paragraphs above this share: composition unknown, no exposure at all
+# A product can be 100% one commodity only if a category says it's that commodity in pure form (QA2-1): spaghetti is
+# 100% durum wheat, a sugar bag 100% sugar; a candy, a jam or a bonbon at 100% has an incomplete ingredient list.
+PURE_CATEGORY = {
+    "wheat": r"pasta|spaghetti|macaroni|noodle|flour|semolina|semola|couscous|bulgur|wheat|bran|seitan",
+    "sugar": r"(?:^|[:-])sugars?$|cane-sugar|beet-sugar|azucar|sucre",
+    "coffee": r"coffee|cafe",
+    "cocoa": r"cocoa-powder|cocoa-bean|cocoa-nib|cocoa-mass|cocoa-paste|cocoa-butter|cacao",
+    "sunflower_oil": r"sunflower|girasol",
+}
+# ...or the product's own name says so ("Azúcar blanco", "Café en grano", "Chocolate 99% cacao", "3 min Fusilli"),
+# for the many products whose category is missing.
+PURE_NAME = {
+    "wheat": r"pasta|spaghett|espaguet|macarr|fideo|fusilli|penne|tallar|tagliat|vermicel|lasa[gñ]|farfall|rigatoni|noodle|harina|flour|"
+             r"s[eé]mola|semoule|cous ?cous|bulgur|trigo|wheat|salvado",
+    "sugar": r"^\s*az[uú]car|\bsugar\b|^\s*sucre|panela",
+    "coffee": r"caf[eé]|coffee|espresso|ristretto|lungo|ar[aá]bica|robusta|c[aá]psula",
+    "cocoa": r"(?:cacao|cocoa|cacau).*(?:99|100) ?%|(?:99|100) ?%.*(?:cacao|cocoa|cacau)|cacao (?:puro|en polvo|desgrasado)|"
+             r"cocoa powder|puro 100|nibs|chocolate.*100 ?%|100 ?%.*chocolate",
+    "sunflower_oil": r"aceite.*girasol|sunflower oil|huile de tournesol",
+}
+FULL = 99.9
+MAX_ROWS = 150          # more parsed rows than this = the whole pack text in many languages (QA2-19): unknown
+MAX_JUNK_SHARE = 0.40   # junk took this much of OFF's estimates: the rest are distorted too, hide (QA2-19)
+NEGATION = r"\b(?:zero|sin|sans|free|senza|ohne)\b|\b0 ?%"   # "Cola ZERO AZÚCARES" is not 100% sugar
+
+
+def implausible_full(exposure: pd.DataFrame, categories: pd.DataFrame) -> pd.Series:
+    """True for exposure rows at ~100% whose product neither has a category nor a name saying it is that commodity
+    in pure form. categories: code, categories_tags (list), name."""
+    full = exposure["exposure_pct"] >= FULL
+    if not full.any():
+        return full
+    tags = categories.set_index("code")["categories_tags"]
+    names = categories.set_index("code")["name"] if "name" in categories else pd.Series(dtype=str)
+    def ok(row):
+        cats = tags.get(row.code)
+        cats = [] if cats is None or isinstance(cats, float) or cats is pd.NA else [c for c in cats if isinstance(c, str)]
+        name = names.get(row.code)
+        name = name.lower() if isinstance(name, str) else ""
+        return (any(re.search(PURE_CATEGORY.get(row.commodity, "$^"), c.lower()) for c in cats)
+                or bool(re.search(PURE_NAME.get(row.commodity, "$^"), name)))
+    pure = exposure[full].apply(ok, axis=1)
+    return full & ~pure.reindex(exposure.index, fill_value=True)
+
+
+def junk_or_blob(text: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """(junk, blob) flags per ingredient row (rules in data/ingredient_quality.py)."""
+    t = text.fillna("")
+    return t.map(is_junk).astype(bool), t.map(is_blob).astype(bool)
+
+
+def usable_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """Drop junk rows, and whole products whose share can't be trusted.
+
+    rows needs: code, idx, has_children, text_norm, percent_estimate, is_in_taxonomy, ingredient_id (and the columns
+    compute_exposure uses). Rules:
+    - junk rows (headings, nutrition-table text, storage/lot/allergen lines, 1–2 letter fragments) never count; a junk
+      heading with sub-ingredients just stops counting itself, its children still do;
+    - junk is known not to be food, so the shares are recomputed over the real ingredients; but when junk took more
+      than 40% of OFF's estimates, the remaining estimates are distorted too (they were computed with the junk in the
+      list), so the product gets no exposure rather than a false one (QA2-19: a 72% dark chocolate read as 28% cocoa);
+    - unsplit paragraphs ("blobs", > 8 words) are unknown content: a product where blobs exceed 30% of the leaf
+      estimates gets no exposure (its real composition is unknown); below that they are dropped too;
+    - a product left with one ingredient keeps 100% (a sugar or coffee pack), except when that ingredient is
+      chocolate, itself a mix ("chocolates" alone, KitKat), or the text negates it ("Cola ZERO AZÚCARES").
+    """
+    rows = rows.copy()
+    # "INGREDIENTES Harina de trigo": keep the ingredient, re-link it (QA2-20)
+    stripped = rows["text_norm"].map(strip_leading_heading)
+    changed = stripped.ne(rows["text_norm"]) & stripped.notna()
+    if changed.any():
+        rows.loc[changed, "text_norm"] = stripped[changed]
+        rows.loc[changed, "commodity"] = [link(t, i) for t, i in zip(rows.loc[changed, "text_norm"], rows.loc[changed, "ingredient_id"])]
+    # "harina de trigo" + "integral 30%": the qualifier's share goes back to the ingredient before it (QA2-20)
+    qual = rows["text_norm"].map(is_qualifier) & ~rows["has_children"]
+    if qual.any():
+        rows = rows.sort_values(["code", "idx"]).reset_index(drop=True)
+        qual = rows["text_norm"].map(is_qualifier) & ~rows["has_children"]
+        prev = rows.groupby("code")["idx"].shift(1)
+        for i in rows.index[qual]:
+            j = i - 1
+            if j >= 0 and rows.at[j, "code"] == rows.at[i, "code"] and not rows.at[j, "has_children"]:
+                rows.at[j, "percent_estimate"] = (rows.at[j, "percent_estimate"] or 0) + (rows.at[i, "percent_estimate"] or 0)
+        rows = rows[~qual]
+    rows["junk"], rows["blob"] = junk_or_blob(rows["text_norm"])
+    leaves = rows[~rows["has_children"]].copy()
+    leaves["pe"] = leaves["percent_estimate"].fillna(0.0).clip(lower=0)
+    total = leaves.groupby("code")["pe"].sum()
+    bad = leaves[leaves["blob"]].groupby("code")["pe"].sum()   # junk is known non-ingredients: just removed
+    junk_pe = leaves[leaves["junk"]].groupby("code")["pe"].sum()
+    junk_share = (junk_pe / total.where(total > 0)).reindex(total.index).fillna(0)
+    bad_share = (bad / total.where(total > 0)).reindex(total.index).fillna(0)
+    drop = set(bad_share[bad_share > MAX_BLOB_SHARE].index)
+    drop |= set(junk_share[junk_share > MAX_JUNK_SHARE].index)
+    n_rows = rows.groupby("code").size()
+    drop |= set(n_rows[n_rows > MAX_ROWS].index)
+
+    kept = rows[~rows["junk"] & ~rows["blob"] & ~rows["code"].isin(drop)]
+    kept_leaves = kept[~kept["has_children"]]
+    n_leaves = kept_leaves.groupby("code").size()
+    single = kept_leaves[kept_leaves["code"].isin(n_leaves[n_leaves == 1].index)]
+    text = single["text_norm"].fillna("").str.lower() + " " + single["ingredient_id"].fillna("").str.lower()
+    raw = ~text.str.contains("chocolat") & ~text.str.contains(NEGATION)
+    drop |= set(single.loc[~raw, "code"])
+    return kept[~kept["code"].isin(drop)].drop(columns=["junk", "blob"])
 
 
 def link_rows(rows: pd.DataFrame) -> pd.Series:
@@ -81,7 +192,7 @@ def compute_exposure(rows: pd.DataFrame) -> pd.DataFrame:
     out = out[(out["leaf_total"] > 0) & (out["share"] > 0)]
     out["exposure_pct"] = (100 * out["share"] / out["leaf_total"]).clip(upper=100).round(3)
     out["declared_share"] = (out["declared"] / out["share"]).clip(upper=1).round(3)
-    out = out[out["exposure_pct"] > 0]  # drop shares that round to 0.000%
+    out = out[out["exposure_pct"] >= 0.05]  # drop shares that would show as "0.0%" (QA2-22: "+0.0%, 0% coffee")
     return out[["code", "commodity", "exposure_pct", "declared_share", "n_ingredients"]].sort_values(
         ["commodity", "exposure_pct"], ascending=[True, False], ignore_index=True
     )
@@ -90,12 +201,21 @@ def compute_exposure(rows: pd.DataFrame) -> pd.DataFrame:
 def main():
     con = storage.connect()
     rows = con.sql(f"""
-        SELECT code, idx, parent_idx, has_children, text_norm, ingredient_id, percent_estimate, is_declared
+        SELECT code, idx, parent_idx, has_children, text_norm, ingredient_id, percent_estimate, is_declared,
+               is_in_taxonomy
         FROM '{INGREDIENTS}'
     """).df()
     rows["commodity"] = link_rows(rows)
 
+    n_all = rows["code"].nunique()
+    rows = usable_rows(rows)
+    print(f"Junk filter: {n_all - rows['code'].nunique():,} of {n_all:,} products left without a usable ingredient list")
     exposure = compute_exposure(rows)
+    categories = con.sql(f"""SELECT code, categories_tags, coalesce(list_filter(product_name, x -> x.lang = 'es')[1].text,
+        list_filter(product_name, x -> x.lang = 'main')[1].text, product_name[1].text) AS name FROM '{PRODUCTS}'""").df()
+    bad_full = implausible_full(exposure, categories)
+    print(f"Implausible 100%: {int(bad_full.sum()):,} product rows dropped (incomplete lists in mixed categories)")
+    exposure = exposure[~bad_full].reset_index(drop=True)
     storage.write_parquet(exposure, OUT, con)
 
     links = (
@@ -105,7 +225,7 @@ def main():
 
     # --- Report -----------------------------------------------------------------------
     con.register("exposure", exposure)
-    n_products = rows["code"].nunique()
+    n_products, n_usable = n_all, rows["code"].nunique()
     summary = con.sql("""
         SELECT commodity, count(*) AS n, median(exposure_pct) AS med, quantile_cont(exposure_pct, 0.9) AS p90,
                count(*) FILTER (exposure_pct >= 10) AS n10, avg(declared_share) AS decl
@@ -130,7 +250,8 @@ def main():
         "`data/commodity_rules.py` (rules in `commodities.yaml`); exposure = linked leaf `percent_estimate`",
         "/ product leaf total, without double counting (method in the script docstring).",
         "",
-        f"Products with an ingredient list: {n_products:,}. Ingredient rows linked to a commodity: "
+        f"Products with an ingredient list: {n_products:,}, of which {n_usable:,} have a usable one (the rest are "
+        "headings, nutrition-table OCR or unsplit paragraphs: `data/ingredient_quality.py`). Ingredient rows linked to a commodity: "
         f"{int(rows['commodity'].notna().sum()):,} of {len(rows):,}.",
         "",
         "| Commodity | Exposed products | ≥10% exposure | Median exposure | 90th pct | Share of exposure with a declared % |",

@@ -57,7 +57,7 @@ export function LineChart({
   }, []);
 
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${height}`} role="img"
+    <svg className="chart line-chart" viewBox={`0 0 ${W} ${height}`} role="img"
          aria-label={series.map((s) => s.name).join(", ")}>
       {ticks(lo, hi).map((t) => (
         <g key={t}>
@@ -66,7 +66,10 @@ export function LineChart({
         </g>
       ))}
       {baseline !== undefined && (
-        <line x1={left} x2={W - right} y1={y(baseline)} y2={y(baseline)} stroke="var(--ink-3)" strokeDasharray="3 4" />
+        <g>
+          <line x1={left} x2={W - right} y1={y(baseline)} y2={y(baseline)} stroke="var(--ink-3)" strokeDasharray="3 4" />
+          {!ticks(lo, hi).includes(baseline) && <text x={left - 8} y={y(baseline) + 4} textAnchor="end">{format(baseline)}</text>}
+        </g>
       )}
       {xs.map((label, i) => (i % every === 0 || i === xs.length - 1) && (
         <text key={label + i} x={x(i)} y={height - 6} textAnchor="middle">{label}</text>
@@ -112,7 +115,10 @@ export function Sparkline({ values, color = "var(--ink)", height = 48 }: {
 }) {
   if (values.length < 2) return null;
   const width = 240;
-  const [lo, hi] = extent(values);
+  // At least ±5% of the mean on the y-axis: sugar moving 0.324–0.330 €/kg must look flat, not like a sawtooth (QA2-9).
+  const [rawLo, rawHi] = extent(values);
+  const mid = (rawLo + rawHi) / 2, half = Math.max((rawHi - rawLo) / 2, Math.abs(mid) * 0.05);
+  const [lo, hi] = [mid - half, mid + half];
   const pts = values.map((v, i) => [(i / (values.length - 1)) * width, (1 - (v - lo) / (hi - lo)) * (height - 4) + 2]);
   const line = pts.map(([px, py], i) => `${i ? "L" : "M"}${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
   const gradient = `spark-${color.replace(/[^a-z0-9]/gi, "")}`;

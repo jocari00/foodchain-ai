@@ -36,6 +36,7 @@ AppStack(
     "FoodChainApp",
     bucket=data.bucket,
     image_tag=app.node.try_get_context("image_tag") or "latest",
+    keep_warm=app.node.try_get_context("keep_warm") == "on",  # demo day: -c keep_warm=on (#108)
     synthesizer=cdk.BootstraplessSynthesizer(),
     env=env,
     description="FoodChain AI: API + web front end on Lambda (container images, function URLs)",

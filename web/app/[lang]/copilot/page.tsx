@@ -40,7 +40,7 @@ export default async function CopilotPage(props: PageProps<"/[lang]/copilot">) {
           <p className="lead">{t.lead}</p>
           <SearchForm lang={lang} t={dict} />
           <div className="row">
-            <Link className="pill" href={path(lang, "/copilot?code=3017620420047")}>{t.tryNutella}</Link>
+            <Link prefetch={false} className="pill" href={path(lang, "/copilot?code=3017620420047")}>{t.tryNutella}</Link>
           </div>
         </section>
       </main>
@@ -57,14 +57,15 @@ export default async function CopilotPage(props: PageProps<"/[lang]/copilot">) {
   return (
     <main className="page">
       <section className="head">
-        <Link href={path(lang, `/products/${code}`)} className="small muted">{name}</Link>
+        <Link prefetch={false} href={path(lang, `/products/${code}`)} className="small muted">{name}</Link>
         <h1>
-          {goal === "nutriscore" ? t.headlineHealthier(name) : goal === "exposure" ? t.headlineLess(name, commodity ?? t.commodityFallback)
+          {"error" in result ? t.headlineError(name) // no promise of a result when there is none (QA-55)
+            : goal === "nutriscore" ? t.headlineHealthier(name) : goal === "exposure" ? t.headlineLess(name, commodity ?? t.commodityFallback)
             : t.headlineBoth(name, commodity)}
         </h1>
         <nav className="row" aria-label={t.goal}>
           {GOALS.map((g) => (
-            <Link key={g} href={path(lang, `/copilot?code=${code}&goal=${g}`)} className={g === goal ? "btn" : "btn btn-quiet"}
+            <Link prefetch={false} key={g} href={path(lang, `/copilot?code=${code}&goal=${g}`)} className={g === goal ? "btn" : "btn btn-quiet"}
                   aria-current={g === goal ? "page" : undefined}>
               {t.goals[g]}
             </Link>
@@ -87,6 +88,7 @@ export default async function CopilotPage(props: PageProps<"/[lang]/copilot">) {
             <RecipeBar recipe={result.original.recipe} colours={colours} label={t.today} />
           </section>
 
+          {result.warnings?.map((w) => <p key={w.code} className="note note-warn">{w.text}</p>)}
           {result.caveats[0] && <p className="note">{result.caveats[0]}</p>}
 
           {result.reformulations.length === 0 ? (

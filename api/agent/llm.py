@@ -89,8 +89,11 @@ def _post(provider: str, body: dict) -> dict:
             if response.status_code == 200:
                 return response.json()["choices"][0]["message"]
             error = f"LLM returned HTTP {response.status_code}: {response.text[:300]}"
-            if response.status_code != 429 and response.status_code < 500:
-                break  # a bad request will not succeed on retry
+            # A bad request won't succeed on retry, except Groq's "tool_use_failed": the model wrote a malformed tool
+            # call (e.g. "search_products<|channel|>commentary"); sampling again usually works (QA2-5).
+            glitch = response.status_code == 400 and "tool_use_failed" in response.text
+            if response.status_code != 429 and response.status_code < 500 and not glitch:
+                break
         if attempt < RETRIES:
             time.sleep(_wait(response, attempt))
     raise LLMError(error)

@@ -76,13 +76,13 @@ commodities:
     exclude:
       - edulcorantes / sucralosa / estevia / eritritol   # sweeteners
       - miel                                             # honey
-      - jarabe de glucosa / dextrosa / maltodextrina     # starch-derived, see `ambiguous`
+      - jarabe de glucosa / dextrosa / maltodextrina     # starch-derived (maize/wheat), not cane/beet: not the sugar price (QA-38)
       - lactosa / fructosa                               # other sugars, not cane/beet
     off_tags: [en:sugar, en:invert-sugar]
     match:
-      text: ['az[uú]car', 'sucre', 'sugar', 'zucker', 'zucchero', 'a[cç][uú]car', 'panela']
+      text: ['az[uú]c[ae]r', 'sucre', 'sugar', 'zucker', 'zucchero', 'a[cç][uú]car', 'panela']
       id: ['sugar', 'azucar', 'sucre']
-      exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
+      exclude: ['\bsin\b', '\bsans\b', 'free', 'sense', 'coco', 'palm', 'glucos', 'colou?r', 'caramel color', 'fructos', 'lactos', 'naturalmente', 'naturally', 'contien', 'contains', 'edulcor', 'sweeten', 'alcohol', 'remolacha azucarera fibra', 'añadid', 'anadid', 'dels quals', 'de los cuales', 'dont', 'of which', 'davon']
     prices:
       world_bank: ["Sugar, EU", "Sugar, world"]   # $/kg. EU sugar is the relevant market for Spain; world as a feature.
       hicp: {dataset: prc_hicp_minr, geo: ES, code: CP01181, label: "Cane sugar and beet sugar", label_es: "Azúcar de caña y de remolacha", quality: good, off_category: "en:sugars"}

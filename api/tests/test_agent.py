@@ -125,8 +125,17 @@ def test_get_product_tool_includes_exposure(client):
     assert result["name"] == "Biscuit"
     assert {e["commodity"]: e["exposure_pct"] for e in result["commodity_exposure"]} == {"wheat": 50.0, "cocoa": 10.0}
     assert tools.call("get_product", {"code": "bread"})["commodity_exposure"] == [{
-        "commodity": "wheat", "exposure_pct": 70.0, "share_backed_by_declared_pct": 0.0}]
+        "commodity": "wheat", "commodity_name": "Wheat", "exposure_pct": 70.0, "share_backed_by_declared_pct": 0.0}]
     assert "error" in tools.call("get_product", {"code": "nope"})
+
+
+def test_tools_answer_in_the_questions_language(client):
+    """QA-6: a Spanish question gets Spanish names back from the tools ("Trigo", not "wheat" or "Wheat")."""
+    exposure = tools.call("get_product", {"code": "bread"}, lang="es")["commodity_exposure"]
+    assert exposure[0]["commodity"] == "wheat" and exposure[0]["commodity_name"] == "Trigo"
+    assert tools.call("run_scenario", {"commodity": "wheat", "shock_pct": 40}, lang="es")["commodity_name"] == "Trigo"
+    # a stray "lang" from the model is ignored, never a crash
+    assert "error" not in tools.call("get_product", {"code": "bread", "lang": "fr"})
 
 
 def test_unreliable_model_gives_no_price_in_the_tool(client):
@@ -212,3 +221,52 @@ def test_no_language_reminder_without_a_clue(client, fake_llm):
     calls = fake_llm(answer("ok"))
     agent.run("Nocilla")
     assert calls[0]["messages"][-1]["content"] == "Nocilla"
+
+
+def test_latex_in_answers_becomes_plain_text():
+    """QA-5: the live model still wrote \\[ 2,35\\% \\times \\frac{7,2}{36,6} \\approx 0,5\\% \\] despite rule 13."""
+    from api.agent.agent import plain_math
+    raw = r"\[ 2,35\% \times \frac{7,2}{36,6} \approx 0,5\% \] y \text{Impacto Nutella}"
+    assert plain_math(raw).split() == ["2,35%", "×", "7,2", "/", "36,6", "≈", "0,5%", "y", "Impacto", "Nutella"]
+    assert plain_math("**+2,4 %** sin fórmulas") == "**+2,4 %** sin fórmulas"
+
+
+class _Response:
+    def __init__(self, status, text="", body=None):
+        self.status_code, self.text, self._body, self.headers = status, text, body, {}
+
+    def json(self):
+        return self._body
+
+
+def test_groq_tool_use_failed_is_retried(monkeypatch):
+    """QA2-5: Groq answered 400 tool_use_failed (a malformed tool name from the model) once; a second try worked."""
+    replies = [_Response(400, '{"error":{"code":"tool_use_failed","failed_generation":"search_products<|channel|>"}}'),
+               _Response(200, body={"choices": [{"message": {"content": "ok"}}]})]
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: replies.pop(0))
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm, "api_key", lambda provider: "test")
+    assert llm._post("groq", {})["content"] == "ok"
+
+
+def test_other_bad_requests_are_not_retried(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm.httpx, "post", lambda *a, **k: calls.append(1) or _Response(400, '{"error":"bad model"}'))
+    monkeypatch.setattr(llm, "api_key", lambda provider: "test")
+    with pytest.raises(llm.LLMError):
+        llm._post("groq", {})
+    assert len(calls) == 1
+
+
+def test_latex_variants_seen_live_become_plain_text():
+    """QA2-6: the live model then wrote \mathbf{} and \; too."""
+    from api.agent.agent import plain_math
+    out = plain_math(r"2,35% \times \frac{7,2}{36,6} \approx 0,46% \;≈\; \mathbf{0,5\%} \quad \text{fin}")
+    assert out == "2,35% × 7,2 / 36,6 ≈ 0,46% ≈ **0,5%** fin"
+
+
+def test_unlinked_bracketed_names_lose_their_brackets():
+    """QA4-10: the live answer had "| [Cocoa Creme] | Mister CHOC |" next to real links."""
+    from api.agent.agent import plain_math
+    row = "| [Crema de Cacao Avellana](/en/products/8480000225115) | [Cocoa Creme] | Mister CHOC |"
+    assert plain_math(row) == "| [Crema de Cacao Avellana](/en/products/8480000225115) | Cocoa Creme | Mister CHOC |"

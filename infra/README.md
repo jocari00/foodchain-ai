@@ -107,6 +107,32 @@ aws lambda invoke --function-name <CheckWatchlistsFunction output> out.json && c
 ```
 The API needs `WATCHLIST_TABLE=foodchain-watchlist` in its environment for `/watchlist` (503 without it).
 
+## Watchlist login (Cognito)
+
+`FoodChainApp` creates a Cognito user pool, a hosted login page and a PKCE app client; their ids go to the secret
+`foodchain/auth-config`, which the API reads at runtime (#100).
+- **Tear down with `infra/teardown.sh`, not `cdk destroy`:** CloudFormation only *schedules* the secret's deletion
+  (30 days), which blocks a redeploy with the same name. The script force-deletes it. After a manual destroy:
+  `aws secretsmanager delete-secret --secret-id foodchain/auth-config --force-delete-without-recovery`.
+- **Before a demo, create the account in advance:** Cognito's default e-mail sender allows ~50 e-mails a day, and
+  the verification code can land in spam.
+- The ID token lasts 1 hour, with no refresh: after that the site asks you to log in again.
+
+## Demo day: keep it warm (#108)
+
+Cold starts take 10–17 s per page (the API loads its tables into memory). Before a presentation, turn on the
+keep-warm pings (an EventBridge rule every 5 min calling the web `/en` and the API `/health` through API
+destinations; no extra Lambda, LabRole, about a cent a day), and **turn them off afterwards**:
+
+With the deploy script: `KEEP_WARM=on bash infra/deploy.sh` (every deploy until the presentation needs it, or the
+rule goes back to disabled; QA-52). By hand:
+
+```bash
+cd infra && CDK_DEFAULT_REGION=us-east-1 npx aws-cdk@2 synth -c image_tag=<tag> -c keep_warm=on >/dev/null
+aws cloudformation deploy --stack-name FoodChainApp --template-file cdk.out/FoodChainApp.template.json
+# after the presentation: the same without -c keep_warm=on (the rule goes back to DISABLED)
+```
+
 ## Tear down (after a demo, or if credit runs low)
 
 ```bash

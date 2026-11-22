@@ -11,7 +11,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
   const lang = asLocale((await props.params).lang);
   const t = dictionary(lang).risk;
   await connection();
-  const risk = await getRisk();
+  const risk = await getRisk(lang);
   const countries = [...risk.countries].sort((a, b) => b.bad_harvest_probability - a.bad_harvest_probability);
   const top = countries[0];
   const drivers = Object.entries(risk.model?.drivers ?? {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
@@ -37,7 +37,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
         {countries.map((c) => (
           <div className="panel" key={c.iso3}>
             <div className="panel-head">
-              <h3>{c.name}</h3>
+              <h3>{c.name.replaceAll("'", "’")}</h3>
               {c.world_share_pct && <span className="fine">{t.share(c.world_share_pct)}</span>}
             </div>
             <Gauge value={c.bad_harvest_probability} label={t.gauge(c.year)} />
@@ -62,7 +62,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
                     background: value > 0 ? "var(--up)" : "var(--down)",
                   }} />
                 </span>
-                <span className={`bar-value ${value > 0 ? "up" : "down"}`}>{value > 0 ? "+" : ""}{value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className={`bar-value ${value > 0 ? "up" : "down"}`}>{value > 0 ? "+" : value < 0 ? "−" : ""}{Math.abs(value).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
             ))}
           </div>
@@ -91,7 +91,7 @@ export default async function RiskPage(props: PageProps<"/[lang]/risk">) {
             </table>
           </div>
           <p className="small muted">{t.aucNote}</p>
-          <Link className="link small" href={path(lang, "/scenario?commodity=cocoa&shock=40")}>{t.link}</Link>
+          <Link prefetch={false} className="link small" href={path(lang, "/scenario?commodity=cocoa&shock=40")}>{t.link}</Link>
         </div>
       </section>
     </main>

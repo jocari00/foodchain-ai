@@ -3,6 +3,8 @@ import { searchProducts } from "@/lib/api";
 import { asLocale, dictionary, path } from "@/lib/i18n";
 import SearchForm from "../search-form";
 
+const SEARCH_LIMIT = 30; // web/lib/api.ts asks the API for at most 30 results (QA-41)
+
 // Product search over the Open Food Facts Spain subset; names and categories come in the page's language.
 export default async function SearchPage(props: PageProps<"/[lang]/search">) {
   const lang = asLocale((await props.params).lang);
@@ -27,14 +29,14 @@ export default async function SearchPage(props: PageProps<"/[lang]/search">) {
       ) : query ? (
         <section className="panel">
           <div className="panel-head">
-            <h3>{t.count(results.length)}</h3>
+            <h3>{t.count(results.length, results.length >= SEARCH_LIMIT)}</h3>
             <span className="fine">{t.source}</span>
           </div>
           <ul className="alt-list">
             {results.map((p) => (
               <li key={p.code}>
-                <Link href={path(lang, `/products/${p.code}`)} className="alt-name">{p.name ?? p.code}</Link>
-                <span className="sub">{[p.brands, p.category].filter(Boolean).join(", ")}</span>
+                <Link prefetch={false} href={path(lang, `/products/${p.code}`)} className="alt-name">{p.name ?? p.code}</Link>
+                <span className="sub">{[p.brands, p.category, dict.product.barcode(p.code)].filter(Boolean).join(" · ")}</span>
                 <span className="alt-figures">
                   {p.nutriscore && <span className={`nutri nutri-${p.nutriscore}`} title="Nutri-Score">{p.nutriscore.toUpperCase()}</span>}
                 </span>
@@ -47,7 +49,7 @@ export default async function SearchPage(props: PageProps<"/[lang]/search">) {
           <h2>{t.popular}</h2>
           <div className="row">
             {["nocilla", "nutella", "galletas", "café molido", "pan de molde", "chocolate negro", "aceite de girasol"].map((s) => (
-              <Link key={s} className="pill" href={path(lang, `/search?q=${encodeURIComponent(s)}`)}>{s}</Link>
+              <Link prefetch={false} key={s} className="pill" href={path(lang, `/search?q=${encodeURIComponent(s)}`)}>{s}</Link>
             ))}
           </div>
         </section>

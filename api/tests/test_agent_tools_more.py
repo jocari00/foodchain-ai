@@ -3,7 +3,7 @@
 import pytest
 from fastapi import HTTPException
 
-from api import copilot, radar
+from api import i18n, copilot, radar
 from api.agent import tools
 
 RISK = {"countries": [
@@ -63,6 +63,8 @@ def test_reformulate_keeps_caveats_and_changes(monkeypatch):
         seen.update(req.model_dump())
         return FAKE
     monkeypatch.setattr(copilot, "_reformulate", fake)
+    # the tool now localises through the API's own route (QA-6); with no product data here, keep the result as is
+    monkeypatch.setattr(i18n, "copilot_response", lambda result, lang: result)
     out = tools.call("reformulate", {"code": "111", "goal": "nutriscore"})
     assert seen["code"] == "111" and seen["goal"] == "nutriscore" and seen["max_results"] == 2
     assert out["caveats"] == ["Nutrition is estimated ..."]

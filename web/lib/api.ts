@@ -229,8 +229,8 @@ export function getBacktest(commodity: string): Promise<Backtest | null> {
   return getJson<Backtest>(`/commodities/${encodeURIComponent(commodity)}/backtest`);
 }
 
-export async function getRisk(): Promise<Risk> {
-  return (await getJson<Risk>("/risk")) ?? { countries: [], model: null };
+export async function getRisk(lang?: Locale): Promise<Risk> {
+  return (await getJson<Risk>("/risk", lang)) ?? { countries: [], model: null };
 }
 
 // "2026-09" -> "Sep 2026"; "2026-09" -> "Sep '26" (short)
@@ -242,8 +242,13 @@ export function monthLabel(month: string, short = false, lang: Locale = "en"): s
 
 // 5.142 EUR/kg -> "€5.14"; 301.4 EUR/mt -> "€301"
 export function euro(value: number, lang: Locale = "en"): string {
-  const n = value >= 100 ? Math.round(value).toLocaleString(lang) : value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const n = value >= 100 ? count(Math.round(value), lang) : value.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return lang === "es" ? `${n} €` : `€${n}`;
+}
+
+/** 6,493 / 6.493: a count with thousands separators in both languages (es-ES would print "6493", QA-15). */
+export function count(value: number, lang: Locale = "en"): string {
+  return value.toLocaleString(lang, { useGrouping: "always" } as Intl.NumberFormatOptions);
 }
 
 // +3.4% / -1.2% in either language (Spanish uses a decimal comma)
@@ -270,6 +275,7 @@ export type ProductExposure = {
     price_model_reliable: boolean;
     estimated_price_change_pct: number | null;
   }[];
+  unreadable?: boolean;  // the list names a commodity but is too garbled to estimate shares (QA2-19)
 };
 
 export function getProductExposure(code: string, shockPct = 40, lang?: Locale): Promise<ProductExposure | null> {
@@ -303,6 +309,7 @@ export type CopilotResult = {
   };
   reformulations: Reformulation[];
   checks?: Record<string, boolean | string | number>;
+  warnings?: { code: string; text: string }[]; // e.g. the estimated grade is far from the printed one (#113)
   caveats: string[];
   note?: string | null;
 };
@@ -324,4 +331,18 @@ export async function reformulate(code: string, goal: CopilotGoal, lang?: Locale
 // OFF ingredient names keep allergen markers: "_noisettes_" -> "noisettes"
 export function cleanName(name: string): string {
   return name.replaceAll("_", "").trim();
+}
+
+// The logged-in user's watches (#100): the API reads the e-mail from the token, so no subscriber is sent.
+export type Watch = { commodity: string; threshold_pct: number };
+
+export async function getMyWatches(token: string): Promise<Watch[]> {
+  try {
+    const response = await fetch(`${API_URL}/watchlist`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!response.ok) return [];
+    const data: { watches?: Watch[] } = await response.json();
+    return data.watches ?? [];
+  } catch {
+    return [];
+  }
 }

@@ -75,3 +75,51 @@ def test_missing_data_is_503(tmp_path, monkeypatch):
     products.reset()
     assert response.status_code == 503
     assert "off_spain.py" in response.json()["detail"]
+
+
+def test_junk_ingredients_are_hidden_and_shares_rescaled():
+    """QA-33: headings and nutrition-table OCR never show as ingredients; the rest is rescaled to 100."""
+    items = [
+        {"id": "es:valor", "text": "VALOR ENERGÉTICO GRASAS", "percent_estimate": 50.0, "ingredients": None},
+        {"id": "es:head", "text": "CREMA AL CACAO Ingredientes", "percent_estimate": 30.0,
+         "ingredients": [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 30.0, "ingredients": None}]},
+        {"id": "en:wheat-flour", "text": "harina de trigo", "percent_estimate": 20.0, "ingredients": None},
+    ]
+    cleaned = products.clean_ingredients(items)
+    assert [i["text"] for i in cleaned] == ["azúcar", "harina de trigo"]          # heading's child moved up
+    assert [round(i["percent_estimate"], 1) for i in cleaned] == [60.0, 40.0]     # 30 + 20 rescaled to 100
+
+
+def test_clean_lists_keep_their_shares():
+    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 60.0, "ingredients": None},
+             {"id": "en:water", "text": "agua", "percent_estimate": 40.0, "ingredients": None}]
+    assert products.clean_ingredients(items) == items
+
+
+def test_shares_are_normalised_to_the_leaf_total():
+    """QA2-16: OFF's leaves can sum to 99.4%; the page shows the same normalised share as the commodity bars."""
+    items = [{"id": "en:sugar", "text": "azúcar", "percent_estimate": 51.2, "ingredients": None},
+             {"id": "en:palm-oil", "text": "aceite de palma", "percent_estimate": 48.2, "ingredients": None}]
+    assert round(products.clean_ingredients(items)[0]["percent_estimate"], 1) == 51.5
+
+
+def test_label_prefix_and_parser_leftovers_are_cleaned():
+    """QA-39 (Spar 8480013150237): "contiene 4.5% de …" loses its prefix; "equivalente a …" and "ylo …" disappear."""
+    items = [
+        {"id": "en:sugar", "text": "Azúcar", "percent_estimate": 60.0, "ingredients": None},
+        {"id": "es:contiene", "text": "contiene 4.5% de leche desnatada en polvo", "percent_estimate": 30.0,
+         "ingredients": [{"id": "es:eq", "text": "equivalente a 36% de leche desnatada reconstituida",
+                          "percent_estimate": 30.0, "ingredients": None}]},
+        {"id": "es:ylo", "text": "ylo productos derivados", "percent_estimate": 10.0, "ingredients": None},
+    ]
+    cleaned = products.clean_ingredients(items)
+    assert [i["text"] for i in cleaned] == ["Azúcar", "leche desnatada en polvo"]
+    assert cleaned[1]["ingredients"] is None
+
+
+def test_ingredient_listed_twice_shows_once():
+    """QA2-22: Coca-Cola plus Coffee listed E338/E952/… twice (a second language copy of the list)."""
+    items = [{"id": "en:e338", "text": "E338", "percent_estimate": 1.0, "ingredients": None},
+             {"id": "en:water", "text": "agua", "percent_estimate": 98.0, "ingredients": None},
+             {"id": "en:e338", "text": "E338", "percent_estimate": 1.0, "ingredients": None}]
+    assert [i["text"] for i in products.clean_ingredients(items)] == ["E338", "agua"]

@@ -14,6 +14,7 @@ Control logic (ours, not the LLM's):
 """
 
 import json
+import re
 import time
 
 from api.agent import language, llm, tools
@@ -44,14 +45,51 @@ alternatives to a product, search for it, then call find_substitutes with its ba
 briefly. Use the product names and numbers from the tools; round to 1 decimal.
 9. "Exposed products" means products with at least 1% of the commodity (the same count in every tool).
 10. Exposure is the share of the product made of the commodity, not its nutrition: "sugar" here means cane or beet \
-sugar only (glucose syrup, fructose, lactose and honey are not counted). Say "cane/beet sugar" and never present \
-the exposure as the product's total sugar content.
+sugar only (glucose syrup, fructose, lactose and honey are not counted). Say it in the user's language ("cane/beet sugar", \
+"azúcar de caña o remolacha"; never the English words in a Spanish answer) and never present the exposure as the \
+product's total sugar content.
 11. When you give a reformulation (reformulate), always say that the nutrition is estimated, so the new Nutri-Score \
 is indicative, and that the proposal is a suggestion to test, not a validated recipe. To reformulate a product, \
 search for it first, then call reformulate with its barcode.
 12. Harvest risk (harvest_risk) is indicative only: say that the model does not beat simply assuming last year's \
 harvest repeats. Only cocoa (Côte d'Ivoire, Ghana) is covered.
+13. Write plain text with Markdown (bold, lists, tables) only: never LaTeX (no \\frac, \\times, \\text, \\[ \\]). \
+Write a calculation in words or as "2.35% × 7.2 / 37.5 ≈ 0.5%".
+14. In Spanish, call the pass-through model "modelo de traslado de precios" (never "paso-a-precio" or "pass-through"). \
+Tool results come back in the user's language: use their names (commodity_name, product, category and \
+ingredient names) as given and don't translate them back. In Spanish, write numbers with a decimal comma (51,6 %).
+15. Never show internal field names or code formatting (no `price_model_reliable`, no snake_case such as \
+sunflower_oil): say it in plain words ("there is no reliable price estimate for sugar yet").
+16. Pass on every caveat and warning a tool returns (reformulate's "caveats" and "warnings", any "note"), briefly and \
+in your own words. An estimated Nutri-Score is a direction, never a fact: say "estimated" and don't promise a letter. \
+If a tool's own numbers disagree with each other, say so instead of repeating them.
+18. When you name a product that has a barcode, link it: [Nutella](/es/products/3017620420047) (use /en/ for English \
+answers). Don't add a barcode column to tables.
+17. For "which products are most exposed / contain the most X", call run_scenario with shock_pct 0 (no shock): \
+it returns the most exposed products. Don't describe it as a price shock.
 Politely decline questions unrelated to food products and commodity prices."""
+
+
+_LATEX = [
+    (re.compile(r"\\\[|\\\]|\\\(|\\\)|\$\$"), ""),                       # display/inline math delimiters
+    (re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}"), r"\1 / \2"),         # \frac{a}{b} -> a / b
+    (re.compile(r"\\times"), "×"), (re.compile(r"\\approx"), "≈"), (re.compile(r"\\cdot"), "·"),
+    (re.compile(r"\\%"), "%"),
+    (re.compile(r"\\(?:mathbf|textbf|boldsymbol)\{([^{}]*)\}"), r"**\1**"),  # bold stays bold, in Markdown
+    (re.compile(r"\\[a-zA-Z]+\{([^{}]*)\}"), r"\1"),                     # any other \cmd{x} -> x (\text, \mathrm…)
+    (re.compile(r"\\(?:quad|qquad|[,;:! ])"), " "),                      # LaTeX spaces
+    (re.compile(r"(?<=\s);(?=\s)"), ""),                                 # a stray ";" left from "\;"
+    (re.compile(r"[ \t]{2,}"), " "),
+    # rule 18 asks for [name](/es/products/code) links; a name left in brackets without a URL shows its brackets (QA4-10)
+    (re.compile(r"(?<!\!)\[([^\[\]\n]+)\](?![(:\[])"), r"\1"),
+]
+
+
+def plain_math(text: str) -> str:
+    """The model sometimes writes LaTeX despite rule 13, and the web shows it raw (QA-5): turn it into plain text."""
+    for pattern, repl in _LATEX:
+        text = pattern.sub(repl, text)
+    return text
 
 
 def log_event(event: str, **fields):
@@ -79,7 +117,7 @@ def run(message: str, history: list[dict] | None = None) -> dict:
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
-                result = tools.call(name, args) if isinstance(args, dict) else {"error": "arguments must be an object"}
+                result = tools.call(name, args, lang if lang in ("en", "es") else "en") if isinstance(args, dict) else {"error": "arguments must be an object"}
             except json.JSONDecodeError:
                 args, result = None, {"error": "arguments were not valid JSON"}
             trace.append({"tool": name, "args": args, "ok": "error" not in result, "result": result})
@@ -101,7 +139,7 @@ def _result(reply: dict, trace: list[dict], steps: int, stopped: str, started: f
     log_event("agent_answer", stopped=stopped, steps=steps, tools=len(trace), model=reply.get("model", llm.model_name()),
               ms=round((time.perf_counter() - started) * 1000))
     return {
-        "answer": (reply["content"] or "").strip() or "Sorry, I could not produce an answer.",
+        "answer": plain_math((reply["content"] or "").strip()) or "Sorry, I could not produce an answer.",
         "tool_calls": trace,
         "steps": steps,
         "stopped": stopped,
