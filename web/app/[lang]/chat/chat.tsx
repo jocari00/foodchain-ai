@@ -36,7 +36,11 @@ export default function Chat({ lang, initial = "" }: { lang: Locale; initial?: s
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: question, history }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => null); // a gateway timeout answers HTML, not JSON (QA5-1)
+      if (!data) {
+        setMessages((m) => [...m, { role: "assistant", content: t.tooLong, error: true }]);
+        return;
+      }
       const answer: Message = response.ok
         ? { role: "assistant", content: data.answer, reply: data }
         : { role: "assistant", content: errorText(data.detail, t), error: true };

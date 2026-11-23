@@ -99,7 +99,7 @@ def test_step_limit_survives_a_provider_error_on_the_last_call(client, fake_llm,
     monkeypatch.setattr(llm, "chat", chat)
     r = client.post("/agent/chat", json={"message": "keep going"})
     assert r.status_code == 200
-    assert r.json()["stopped"] == "step_limit" and r.json()["answer"] == agent.STEP_LIMIT_ANSWER
+    assert r.json()["stopped"] == "step_limit" and r.json()["answer"] in agent.STEP_LIMIT_ANSWER.values()
 
 
 def test_history_is_kept_and_trimmed(client, fake_llm):
@@ -270,3 +270,22 @@ def test_unlinked_bracketed_names_lose_their_brackets():
     from api.agent.agent import plain_math
     row = "| [Crema de Cacao Avellana](/en/products/8480000225115) | [Cocoa Creme] | Mister CHOC |"
     assert plain_math(row) == "| [Crema de Cacao Avellana](/en/products/8480000225115) | Cocoa Creme | Mister CHOC |"
+
+
+def test_search_hits_carry_commodity_shares(client):
+    """QA5-1: an open question no longer needs get_product for each hit."""
+    hits = tools.call("search_products", {"query": "biscuit"})["results"]
+    assert hits and all("commodity_exposure_pct" in h for h in hits)
+
+
+def test_reformulate_tool_gives_points_not_letters(monkeypatch):
+    """QA5-2: no Nutri-Score letters reach the model, so it can't state "estimated grade B"."""
+    from api import copilot
+    fake = {"product": {"name": "Cake"}, "goal": "nutriscore", "commodity": None,
+            "original": {"nutri_grade": "d", "nutri_points": 18, "exposure_pct": 30.0},
+            "reformulations": [{"changes": [], "nutri_grade": "b", "points_gained": 12, "exposure_cut_pp": 8.1, "why": "x"}],
+            "caveats": [], "warnings": [], "note": None}
+    monkeypatch.setattr(copilot, "reformulate", lambda req, lang: fake)
+    out = tools.call("reformulate", {"code": "8410387012787"})
+    assert "nutri_grade" not in out["original"] and "nutri_grade" not in out["reformulations"][0]
+    assert out["reformulations"][0]["points_gained"] == 12

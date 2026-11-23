@@ -72,7 +72,7 @@ export function LineChart({
         </g>
       )}
       {xs.map((label, i) => (i % every === 0 || i === xs.length - 1) && (
-        <text key={label + i} x={x(i)} y={height - 6} textAnchor="middle">{label}</text>
+        <text key={label + i} className={i === 0 || i === xs.length - 1 ? "x-tick x-edge" : "x-tick"} x={x(i)} y={height - 6} textAnchor="middle">{label}</text>
       ))}
       {series.map((s) => {
         const d = s.points
