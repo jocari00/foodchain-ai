@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { dictionary, isLocale, LOCALES, path } from "@/lib/i18n";
 import AuthLink from "./ui/auth-link";
 import LangSwitch from "./ui/lang-switch";
+import DemoTour from "./ui/demo-tour";
 import HeaderSearch from "./ui/header-search";
 import NavLinks from "./ui/nav-links";
 import Ticker from "./ui/ticker";
@@ -71,6 +72,7 @@ export default async function RootLayout(props: LayoutProps<"/[lang]">) {
               </Suspense>
             </header>
             <div className="content">{props.children}</div>
+            <Suspense><DemoTour lang={lang} /></Suspense>  {/* only with ?tour=1, for the presentation */}
             <footer className="footer">
               <span>{t.footer.sources}</span>
               <span>FoodChain AI, ESADE 2026</span>
