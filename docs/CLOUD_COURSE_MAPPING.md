@@ -18,7 +18,7 @@ closed before 24 Nov (issue on board #60).
 | 12 | Data processing for ML: lifecycle, labelling, MLOps | ✅ | 10 models with baselines, LLM labelling, evaluation |
 | 14 | Observability: CloudWatch metrics, alarms, logs, CloudTrail, golden signals/RED, X-Ray | ✅ | RED + saturation dashboard, log metric filters, Logs Insights queries (#94); X-Ray blocked by the lab |
 | 15 | Infrastructure as code: CloudFormation, Terraform | ✅ | AWS CDK (Python) → CloudFormation |
-| 16 | GitOps: CI/CD, GitHub Actions, SAST (Trivy) | ➖ → 🔨 | Not yet: GitHub Actions CI being added |
+| 16 | GitOps: CI/CD, GitHub Actions, SAST (Trivy) | ✅ | GitHub Actions CI + Trivy on every PR (#104, live); CD not possible (below) |
 | 17 | SageMaker: training, deployment, monitoring | 🟡 | Training jobs (C1, C7); no endpoints, on purpose |
 | 18 | Generative AI: foundation models, RAG, guardrails, agents, evaluation | ✅ | LLM agent with tools (C10), eval set, refusal rules |
 | Lab 1 | Public cloud intro (Learner Lab, RDS) | ✅ | The whole project runs in Learner Lab |
@@ -99,7 +99,7 @@ closed before 24 Nov (issue on board #60).
 
 ### 16 GitOps
 - **Now:** a mono-repo (infra + app + models), PR-based workflow with review, squash merges, branch-per-issue, and coordination board #60.
-- 🔨 **CI with GitHub Actions** (#104, as in Lab 5.3; it hasn't run on GitHub yet): on every PR run the Python tests, infra template tests, `cdk synth`, web lint and build, and **Trivy** (IaC misconfigurations, secrets, vulnerable dependencies).
+- ✅ **CI with GitHub Actions** (#104, as in Lab 5.3; live and green on `main`): on every PR it runs the Python tests, infra template tests, `cdk synth`, web lint and build, and **Trivy** (IaC misconfigurations, secrets, vulnerable dependencies). Trivy found a critical Next.js vulnerability (reachable on the live site), fixed by upgrading `next` to 16.4.1 (#149); the remaining infra findings are accepted with a reason each in `.trivyignore`.
 - **CD:** ➖ automatic deployment from GitHub isn't possible. Learner Lab credentials expire every session and can't be stored as long-lived secrets. Deployment stays a one-command manual step (`infra/deploy.sh`).
 
 ### 17 SageMaker
@@ -121,7 +121,7 @@ The whole system runs in AWS Academy Learner Lab (`us-east-1`, LabRole, budget p
 ## Gaps being closed before 24 Nov
 | Gap | Session | Owner | Issue |
 |---|---|---|---|
-| GitHub Actions CI + Trivy SAST | 16 | Pol | #90 → PR #104 (waiting to run on GitHub) |
+| ~~GitHub Actions CI + Trivy SAST~~ ✅ live since #104 (found and fixed a critical Next.js CVE, #149) | 16 | Pol | #90, #104, #149 |
 | ~~RED dashboard, metric filters, Logs Insights queries~~ ✅ done (#94); X-Ray blocked by the lab | 14 | Jordi | #91 |
 | ~~Fargate refresh on AWS~~ ✅ runs end to end (2 min 46 s); validation blocked an incomplete HF export | 06, 11 | Martí | #88, #93, #107, #109 |
 | ~~SageMaker C7 run evidence~~ ✅ done (34 min on AWS) | 17 | Bosco | #87, #95 |
