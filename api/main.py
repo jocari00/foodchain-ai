@@ -47,6 +47,9 @@ def hello(name: str = "world"):
 @app.get("/products/search")
 def search_products(q: str = Query(min_length=2), limit: int = Query(20, ge=1, le=100), lang: i18n.Lang = "en"):
     """Products sold in Spain (with an ingredient list) whose name or brand contains `q`."""
+    q = q.strip()
+    if len(q) < 2:  # "   " passes min_length=2; strip first (QA5-8)
+        raise HTTPException(status_code=422, detail="q needs at least 2 characters besides spaces")
     try:
         return i18n.search_response({"query": q, "results": products.search_products(q, limit)}, lang)
     except products.DataNotAvailable as e:
