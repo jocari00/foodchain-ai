@@ -113,7 +113,7 @@ balancer or SageMaker endpoint. Everything is torn down after the final demo wit
 - **External data sources fail:** a Hugging Face 429 on AWS IPs, DuckDB's remote read failing from AWS, an **incomplete Hugging Face export**, and the World Bank blocking Python's default User-Agent. The fixes are retries, a token, downloading with `huggingface_hub`, an S3 mirror and explicit headers. Staging + validation means a bad upstream file never reaches users.
 - **Tooling surprises:** in WSL, Docker's Windows credential helper broke the ECR login mid-deploy (worked around with a temporary `DOCKER_CONFIG`); DuckDB 2.0 broke our queries (pinned below 2).
 - **The S3 mirror holds the incomplete 21 Nov export.** If Hugging Face fails next week, the fallback is that same file; validation would block it again, so the site stays safe, but the products wouldn't refresh until a complete export appears.
-- **Session credentials expire (~4 h),** so there's no continuous deployment; deploys are one manual command. CI on every PR (tests + Trivy security scan) is planned (#90).
+- **Session credentials expire (~4 h),** so there's no continuous deployment; deploys are one manual command. CI on every PR (tests, `cdk synth`, web build and a Trivy security scan) is live since #104.
 
 ## Outside Learner Lab, we would
 
