@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { Locale } from "@/lib/i18n";
 
 // Guided demo tour for the presentation: a spotlight on the real page element, a big step card, and "Next" that walks
-// the demo path across pages. Off unless the URL has ?tour=1 (it then stays on while you navigate, until "End tour").
+// the demo path across pages. Off unless the URL has ?tour=1, which always starts at step 1; it then stays on while you
+// navigate, until "End tour".
 // Nothing else on the site depends on it: delete this file and its one line in layout.tsx to remove it.
 
 type Step = {
@@ -66,7 +67,8 @@ export default function DemoTour({ lang }: { lang: Locale }) {
   useEffect(() => {
     let saved: string | null = null;
     try { saved = sessionStorage.getItem(KEY); } catch {}
-    const wanted = search.get("tour") === "1" ? (saved ? Number(saved) : 0) : saved !== null ? Number(saved) : null;
+    // ?tour=1 always starts at step 1 (a fresh rehearsal or the real thing); later pages resume from the saved step.
+    const wanted = search.get("tour") === "1" ? 0 : saved !== null ? Number(saved) : null;
     if (wanted === null) return;
     const id = requestAnimationFrame(() => setStep(wanted));  // after hydration: the server renders no tour
     return () => cancelAnimationFrame(id);
