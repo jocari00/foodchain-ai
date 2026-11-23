@@ -36,6 +36,8 @@ def client(tmp_path, monkeypatch):
         ("84100000009", "ColaCao", "ColaCao", "en:cocoa-powders", "azúcar"),
         ("84100000010", "Cola zero", "Marca", "en:colas", "agua carbonatada"),
         ("4000539107245", "4000539107245", "Lindt, Lindt & Sprüngli", "en:dark-chocolates", "pasta de cacao"),
+        ("84100000011", "Galetas de Navidad", "Marca", "en:biscuits", "harina de trigo"),
+        ("7613031513611", "h", "Nesquik, Nestlé", "en:flavoured-milks", "leche"),
     ]
     values = ", ".join(
         f"('{c}', [{{'lang': 'es', 'text': '{n}'}}], '{b}', {tags(cat)}, "
@@ -132,3 +134,22 @@ def test_a_barcode_typed_as_the_name_falls_back_to_the_brand(client):
 def test_regex_characters_in_the_query_do_not_crash(client, q):
     # #143 review: the query goes into a regexp for whole-word ranking; it must be matched literally.
     assert client.get("/products/search", params={"q": q}).status_code == 200
+
+
+def test_a_few_exact_hits_still_get_the_typo_fallback(client):
+    # QA5-7: "galetas" matches one product exactly; the biscuits spelt "galletas" follow it.
+    found = codes(client, "galetas")
+    assert found[0] == "84100000011" and {"84100000004", "84100000005", "84100000008"} <= set(found)
+
+
+@pytest.mark.parametrize("q", ["   ", " a ", "\t\t"])
+def test_queries_of_spaces_are_rejected_like_one_letter(client, q):
+    # QA5-8: min_length=2 used to count the spaces and return arbitrary products.
+    assert client.get("/products/search", params={"q": q}).status_code == 422
+    assert client.get("/products/search", params={"q": "  nutella  "}).json()["results"][0]["code"] == "3017620420047"
+
+
+def test_a_one_letter_name_falls_back_to_the_brand(client):
+    # QA5-9: OFF names a Nesquik just "h".
+    r = client.get("/products/search", params={"q": "nesquik"}).json()["results"]
+    assert {x["code"]: x["name"] for x in r}["7613031513611"] == "Nesquik"

@@ -61,7 +61,8 @@ def _load(path: str) -> duckdb.DuckDBPyConnection:
     unglue = r"""regexp_replace(regexp_replace({t}, '(\p{{Lu}}{{2,}})(\p{{Lu}}\p{{Ll}}{{2,}})', '\1 \2', 'g'),
                                 '(\p{{Ll}}{{4,}})(\p{{Lu}}\p{{Ll}}{{3,}})', '\1 \2', 'g')"""
     # A name that is only digits is a barcode typed into the name field (QA2-25, "4000539107245"): ignore it.
-    real = "list_filter(product_name, x -> NOT regexp_full_match(trim(coalesce(x.text, '')), '[0-9 ]*'))"
+    real = ("list_filter(product_name, x -> NOT regexp_full_match(trim(coalesce(x.text, '')), '[0-9 ]*') "
+            "AND length(trim(x.text)) >= 2)")  # nor is a single letter ("h" for a Nesquik, QA5-9)
     names_fixed = f"list_transform({real}, x -> {{'lang': x.lang, 'text': " + unglue.format(t="x.text") + "})"
     # Prefer the Spanish name, then the main one.
     name = unglue.format(t=f"""coalesce(
@@ -132,6 +133,7 @@ def _normalise(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
 
 
+FEW_HITS = 5  # fewer exact hits than this: also try the typo fallback (QA5-7)
 STOP_WORDS = {"de", "del", "con", "y", "e", "el", "la", "los", "las", "al", "en", "a", "the", "and", "with", "of"}
 
 
@@ -145,9 +147,12 @@ def search_products(q: str, limit: int = 20) -> list[dict]:
       Spanish category containing `q` ("galletas" → biscuits, not a salami named "Galletas", QA2-3); an English category
       slug containing `q` ("cola" → colas before ColaCao/Colagenpol, QA2-24); whole-word matches; products whose first
       ingredient is `q` (milks before "Leche" chocolates, QA-40); a brand and a category; shorter names.
-    - Nothing found: a fuzzy match on the first word of the name or the brand ("nutela" → Nutella, QA2-28).
+    - Fewer than FEW_HITS found: fuzzy matches on the first word of the name or the brand are added after them
+      ("nutela" → Nutella, QA2-28; "galetas" → galletas, "nesquick" → Nesquik, QA5-7).
     """
     q = q.strip()
+    if len(q) < 2:
+        return []  # blank or one letter would match everything (QA5-8); the agent calls this directly too
     n = _normalise(q)
     if q.isdigit() and 8 <= len(q) <= 14:
         return _search("ltrim(code, '0') = ltrim($n, '0')", n, [], limit)
@@ -156,14 +161,19 @@ def search_products(q: str, limit: int = 20) -> list[dict]:
              coalesce(array_to_string(list_transform(names, x -> x.text), ' '), '')))"""
     where = " AND ".join(f"{hay} LIKE '%' || $w{i} || '%'" for i in range(len(words)))
     rows = _search(where, n, words, limit)
-    if rows or len(n) < 4:
+    if len(rows) >= FEW_HITS or len(n) < 4:
         return rows
-    fuzzy = """jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(products.name, ''), ' ', 1))), $n) >= 0.9
-            OR jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(brands, ''), ',', 1))), $n) >= 0.9"""
-    return _search(fuzzy, n, [], limit)
+    similarity = """greatest(jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(products.name, ''), ' ', 1))), $n),
+                             jaro_winkler_similarity(strip_accents(lower(split_part(coalesce(brands, ''), ',', 1))), $n))"""
+    found = {r["code"] for r in rows}
+    word = "strip_accents(lower(split_part(coalesce(products.name, ''), ' ', 1)))"
+    # closest spelling first (edit distance), then the commoner word: "galetas" → galletas before galets (pasta)
+    closest = f"least(damerau_levenshtein({word}, $n), damerau_levenshtein(strip_accents(lower(split_part(coalesce(brands, ''), ',', 1))), $n)), count(*) OVER (PARTITION BY {word}) DESC"
+    fuzzy = _search(f"{similarity} >= 0.9", n, [], limit, first=closest)
+    return (rows + [r for r in fuzzy if r["code"] not in found])[:limit]  # exact hits first
 
 
-def _search(where: str, n: str, words: list[str], limit: int) -> list[dict]:
+def _search(where: str, n: str, words: list[str], limit: int, first: str = "FALSE") -> list[dict]:
     rx = re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", n)  # the query as a literal inside a regex: "a(" must not crash
     params = {"n": n, "rx": rx, "limit": limit, **{f"w{i}": w for i, w in enumerate(words)}}
     words_in_name = " + ".join(f"(strip_accents(lower(coalesce(products.name, ''))) LIKE '%' || $w{i} || '%')::INT"
@@ -174,6 +184,7 @@ def _search(where: str, n: str, words: list[str], limit: int) -> list[dict]:
         FROM products LEFT JOIN cat_es c ON c.id = products.category
         WHERE {where}
         ORDER BY
+            {first},                                                                    -- typo fallback: closest spelling
             strip_accents(lower(coalesce(products.name, ''))) LIKE $n || '%' DESC,      -- name starts with the query (oil bottles before tuna in oil)
             {words_in_name} DESC,                                                       -- every query word in the name
             strip_accents(lower(coalesce(c.name, ''))) LIKE '%' || $n || '%' DESC,     -- Spanish category contains the query (QA2-3, QA2-24)
