@@ -31,6 +31,9 @@ exit 0
 """
 LOGGING_FAKE = '#!/usr/bin/env bash\necho "$(basename "$0") $*" >> "$LOG"\n'
 FAKE_CURL = LOGGING_FAKE + 'echo "${HTTP_CODE:-200}"\n'
+# `docker login --password-stdin` reads the password from a pipe (aws ecr get-login-password | docker login). A fake that
+# exits without reading it lets the writer hit a closed pipe now and then: SIGPIPE, exit 141, a flaky CI failure.
+FAKE_DOCKER = LOGGING_FAKE + 'case "$*" in *--password-stdin*) cat >/dev/null ;; esac\n'
 
 
 @pytest.fixture()
@@ -46,7 +49,7 @@ def repo(tmp_path):
                    shell=True, cwd=root, check=True)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in {"aws": FAKE_AWS, "docker": LOGGING_FAKE, "npx": LOGGING_FAKE, "curl": FAKE_CURL,
+    for name, body in {"aws": FAKE_AWS, "docker": FAKE_DOCKER, "npx": LOGGING_FAKE, "curl": FAKE_CURL,
                        "sleep": LOGGING_FAKE}.items():
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
