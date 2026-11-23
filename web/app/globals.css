@@ -513,3 +513,34 @@ html .market .spark-cell { width: auto; }
   html .line-chart .x-tick:not(.x-edge) { display: none; }
   html .line-chart .end-label { display: none; }
 }
+
+/* ---- Demo tour (?tour=1, ui/demo-tour.tsx): a spotlight on the real element and a big step card ---- */
+.tour { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+.tour-dim { position: absolute; inset: 0; background: rgb(7 9 13 / 0.72); }
+.tour-spot { position: fixed; border: 2px solid var(--tag); box-shadow: 0 0 0 9999px rgb(7 9 13 / 0.72), 0 0 28px 4px rgb(255 212 59 / 0.45);
+  transition: top 0.35s ease, left 0.35s ease, width 0.35s ease, height 0.35s ease; animation: tour-pulse 1.6s ease-in-out infinite; }
+@keyframes tour-pulse { 0%, 100% { box-shadow: 0 0 0 9999px rgb(7 9 13 / 0.72), 0 0 18px 2px rgb(255 212 59 / 0.35); }
+  50% { box-shadow: 0 0 0 9999px rgb(7 9 13 / 0.72), 0 0 36px 8px rgb(255 212 59 / 0.7); } }
+.tour-card { position: fixed; right: 20px; bottom: 20px; width: min(400px, calc(100vw - 32px)); pointer-events: auto;
+  background: var(--surface); border: 1px solid var(--tag); padding: 0 18px 16px; display: flex; flex-direction: column; gap: 8px;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.55); animation: tour-in 0.35s cubic-bezier(.2,.8,.2,1); }
+.tour-card-center { right: 50%; bottom: 50%; transform: translate(50%, 50%); animation: tour-in-center 0.4s cubic-bezier(.2,.8,.2,1); }
+@keyframes tour-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes tour-in-center { from { opacity: 0; transform: translate(50%, 56%); } to { opacity: 1; transform: translate(50%, 50%); } }
+.tour-progress { height: 3px; margin: 0 -18px; background: var(--sunken); }
+.tour-progress span { display: block; height: 100%; background: var(--tag); transition: width 0.4s ease; }
+.tour-head { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; }
+.tour-count { font-family: var(--mono); font-size: 0.72rem; color: var(--amber); letter-spacing: 0.06em; text-transform: uppercase; }
+.tour-x { background: none; border: 0; color: var(--ink-3); cursor: pointer; font-size: 0.9rem; padding: 4px; }
+.tour-figure { font-family: var(--mono); font-weight: 600; font-size: clamp(2.4rem, 9vw, 3.4rem); line-height: 1; color: var(--tag);
+  animation: tour-pop 0.5s cubic-bezier(.2,1.4,.4,1); }
+@keyframes tour-pop { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+.tour-title { font-size: 1.25rem; font-weight: 700; font-variation-settings: "wdth" 85; color: var(--ink); text-transform: none; letter-spacing: 0; margin: 0; }
+.tour-body { color: var(--ink-2); font-size: 0.92rem; margin: 0; }
+.tour-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+@media (max-width: 720px) {   /* phones: the card is a bottom sheet so the spotlight stays visible above it */
+  .tour-card, .tour-card-center { left: 0; right: 0; bottom: 0; width: auto; transform: none; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    animation: tour-in 0.35s cubic-bezier(.2,.8,.2,1); }
+  .tour-figure { font-size: 2.4rem; }
+}
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card, .tour-figure { animation: none; transition: none; } }
