@@ -4,6 +4,31 @@
 
 Maps supermarket products to their exposure to global commodity shocks, predicts shelf-price impact, and suggests less-exposed substitutes. Plan: [docs/PLAN.md](docs/PLAN.md).
 
+## Run the demo
+
+**Live (AWS):** https://snysfaipidvnoph7m642gdbdsu0gaegi.lambda-url.us-east-1.on.aws/es (or `/en`), `?tour=1` for the
+guided tour. It runs in an AWS Academy Learner Lab, so it only answers while a lab session is open (otherwise HTTP 502).
+The first request after idle can take 10–17 s (cold start).
+
+**Locally** (Python 3.11, Node 22; the Open Food Facts download is a few GB):
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env            # set DATA_DIR and MODELS_DIR (e.g. ./data and ./models); an LLM key only for the chat
+python data/off_spain.py && python data/ingredients.py && python data/exposure.py
+python data/hicp.py && python data/commodity_prices.py && python models/passthrough/train.py
+uvicorn api.main:app --port 8000                     # API on http://localhost:8000
+cd web && npm install && npm run dev                 # web app on http://localhost:3000 (API_URL defaults to :8000)
+```
+
+The same API and web app as on Lambda, in Docker: see `infra/README.md` ("Check it without an AWS account").
+
+**Smoke test** (the demo path with one product: search "nutella" → its exposure → "cocoa +40%" → substitutes):
+
+```bash
+python scripts/smoke_test.py http://localhost:8000    # or the API URL that infra/deploy.sh prints
+```
+
 ## Teammate setup (once, ~10 min)
 
 1. Install Claude Code: see https://code.claude.com/docs (then run `claude` once and log in).
